@@ -1,14 +1,15 @@
-import type { AdministrationRoute, DrugProfile, PatientPhenotype, SimulationResult, SimulationTimeStep, Species } from './types';
+import type { AdministrationRoute, PatientPhenotype, SimulationDrug, SimulationResult, SimulationTimeStep, Species } from './types';
 import { getPhysiologicalParameters } from './allometric_scaling';
 
 export const SAMPLE_HOURS = 0.1;
 const STEADY_STATE_TOLERANCE = 0.01;
 
-export const defaultRoute = (drug: DrugProfile): AdministrationRoute =>
-  drug.id === 'doxorubicin' ? 'iv' : 'oral';
+export const supportedRoutes = (drug: SimulationDrug): AdministrationRoute[] =>
+  drug.supportedRoutes ?? (drug.id === 'doxorubicin' ? ['iv'] : ['oral', 'iv']);
+export const defaultRoute = (drug: SimulationDrug): AdministrationRoute => supportedRoutes(drug)[0];
 
 export function runPharmacokineticSimulation(
-  drug: DrugProfile,
+  drug: SimulationDrug,
   dosageMg: number,
   species: Species = 'human',
   phenotype: PatientPhenotype = 'healthy_adult',
@@ -31,7 +32,7 @@ export function runPharmacokineticSimulation(
     || dosingIntervalHours < 0 || (dosingIntervalHours > 0 && dosingIntervalHours < 0.1)
     || volume <= 0 || ka <= 0 || ke <= 0 || hepatic < 0 || renal < 0
     || availability < 0 || availability > 1
-    || (route !== 'oral' && route !== 'iv') || (drug.id === 'doxorubicin' && route !== 'iv')) {
+    || !supportedRoutes(drug).includes(route)) {
     throw new RangeError('Invalid model parameters or unsupported route.');
   }
 
@@ -47,10 +48,11 @@ export function runPharmacokineticSimulation(
   let previousPredose: [number, number] | undefined;
   let stableCycles = 0;
   const timeline: SimulationTimeStep[] = [];
-  const apapMechanism = drug.id === 'paracetamol' && species === 'human';
+  const molecularWeight = drug.properties?.molecularWeight;
+  const apapMechanism = drug.id === 'paracetamol' && species === 'human' && Boolean(molecularWeight);
 
   // Illustrative hepatic oxidation fraction and 1:1 NAPQI-GSH stoichiometry.
-  const oxidizedUmolPerMg = 0.08 * 1000 / drug.properties.molecularWeight;
+  const oxidizedUmolPerMg = molecularWeight ? 0.08 * 1000 / molecularWeight : 0;
 
   const advance = (target: number) => {
     const dt = target - time;

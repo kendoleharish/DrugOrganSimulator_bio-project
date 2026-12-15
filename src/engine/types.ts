@@ -37,6 +37,13 @@ export interface DrugProfile {
   clinicalSideEffects: string[];
 }
 
+export type SimulationDrug = Pick<DrugProfile, 'id' | 'name' | 'standardDoseMg' | 'oralBioavailability' |
+  'absorptionRateKa' | 'volumeOfDistributionVd' | 'baseHepaticClearance' | 'baseRenalClearance'> & {
+  properties?: Pick<MolecularProperties, 'molecularWeight'>;
+  supportedRoutes?: AdministrationRoute[];
+  parameterSource?: string;
+};
+
 export interface SimulationTimeStep {
   timeHours: number;
   gutAmountMg: number;
@@ -51,7 +58,7 @@ export interface SimulationTimeStep {
 }
 
 export interface SimulationResult {
-  drug: DrugProfile;
+  drug: SimulationDrug;
   species: Species;
   phenotype: PatientPhenotype;
   route: AdministrationRoute;

@@ -5,6 +5,8 @@ import { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { OrbitControls } from '@react-three/drei';
 import { ANATOMICAL_CAMERA_PRESETS } from '../../types/ui';
 
+const fullBody = ANATOMICAL_CAMERA_PRESETS.full;
+
 export interface CameraRigProps {
   targetCenter?: THREE.Vector3 | null;
   targetDistance?: number | null;
@@ -24,13 +26,13 @@ export const CameraRig: React.FC<CameraRigProps> = ({
 
   // Smooth interpolation state
   const isTransitioningRef = useRef<boolean>(false);
-  const targetCamPosRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 0.95, 2.8));
-  const targetControlsTargetRef = useRef<THREE.Vector3>(new THREE.Vector3(0, 0.92, 0));
+  const targetCamPosRef = useRef<THREE.Vector3>(new THREE.Vector3(...fullBody.position));
+  const targetControlsTargetRef = useRef<THREE.Vector3>(new THREE.Vector3(...fullBody.target));
 
   // Initialize camera position
   useEffect(() => {
     if (controlsRef.current) {
-      controlsRef.current.target.set(0, 0.92, 0);
+      controlsRef.current.target.set(...fullBody.target);
       controlsRef.current.update();
     }
   }, []);
@@ -67,8 +69,8 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       invalidate();
     } else if (targetCenter === null && !presetKey) {
       // Reset back to standing anatomical view
-      targetControlsTargetRef.current.set(0, 0.92, 0);
-      targetCamPosRef.current.set(0, 0.95, 2.8);
+      targetControlsTargetRef.current.set(...fullBody.target);
+      targetCamPosRef.current.set(...fullBody.position);
       isTransitioningRef.current = true;
       invalidate();
     }

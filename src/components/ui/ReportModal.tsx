@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DrugProfile, SimulationResult } from '../../engine/types';
+import type { SimulationDrug, SimulationResult } from '../../engine/types';
 import { PlasmaChart } from './PlasmaChart';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   result: SimulationResult;
-  drug: DrugProfile;
+  drug: SimulationDrug;
 }
 
 export function ReportModal({ isOpen, onClose, result, drug }: Props) {
@@ -20,8 +20,8 @@ export function ReportModal({ isOpen, onClose, result, drug }: Props) {
       modelVersion: 'first-order-pk-v1',
       generatedAt: new Date().toISOString(),
       purpose: 'Educational research demonstration',
-      parameterProvenance: 'docs/MODEL_ASSUMPTIONS.md',
-      validationRecord: 'docs/VALIDATION.md',
+      parameterProvenance: drug.parameterSource || 'docs/MODEL_ASSUMPTIONS.md',
+      validationRecord: drug.parameterSource ? 'User-supplied profile, unvalidated' : 'docs/VALIDATION.md',
       sources: ['https://www.accessdata.fda.gov/drugsatfda_docs/nda/99/21087_Tamiflu_bior.pdf', 'https://github.com/srijitseal/PKSmart', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4053016/'],
       assumptions: ['Well-mixed apparent central compartment', 'First-order absorption and elimination', 'Mouse scaling uses equal mg/kg input and mass^0.75 clearance'],
       result,
@@ -90,7 +90,8 @@ export function ReportModal({ isOpen, onClose, result, drug }: Props) {
       doc.text(doc.splitTextToSize('Scope: first-order, well-mixed parent-drug model. Clearance is modeled as an elimination process linked to the liver and kidneys. The simulation does not estimate local tissue concentrations or clinical outcomes.', 168), 18, 240);
       doc.setFontSize(9);
       doc.text('Parameter provenance and equations: docs/MODEL_ASSUMPTIONS.md and docs/REFERENCES.md.', 18, 270);
-      doc.text('Validation method and model-to-study discrepancies: docs/VALIDATION.md.', 18, 276);
+      doc.text(drug.parameterSource ? 'Imported human profile. Empirical validation has not been established.'
+        : 'Validation method and model-to-study discrepancies: docs/VALIDATION.md.', 18, 276);
       doc.addPage();
       doc.setFontSize(18);
       doc.text('Methods and provenance', 18, 24);
@@ -104,12 +105,14 @@ export function ReportModal({ isOpen, onClose, result, drug }: Props) {
         `Oral availability: ${drug.oralBioavailability ?? '1 (assumed)'}. Species masses: human 70 kg; mouse 0.025 kg.`,
         'Mouse input uses equal mg/kg; volume scales with mass; clearance scales with mass^0.75.',
         'Lower-clearance scenarios use illustrative fixed multipliers. The source profile is included in scenario JSON.',
+        ...(drug.parameterSource ? [`Imported parameter source: ${drug.parameterSource}`, 'Empirical validation has not been established for this profile.'] : [
         'Validation context: three approximate human 500 mg oral paracetamol observations, RMSE 0.116 mg/L.',
         'Predicted peak 3.45 mg/L versus published 7.16 mg/L. Other profiles and mouse scaling lack empirical validation.',
         'FDA source: https://www.accessdata.fda.gov/drugsatfda_docs/nda/99/21087_Tamiflu_bior.pdf',
         'Additional study: https://pmc.ncbi.nlm.nih.gov/articles/PMC4053016/',
         'ML source: https://github.com/srijitseal/PKSmart. Experimental ML estimates are displayed separately in drug research.',
         'Full parameter register, assumptions, and references are included in the project docs folder.',
+        ]),
       ];
       let methodsY = 40;
       for (const paragraph of methods) {

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { DrugProfile, SimulationResult } from '../../engine/types';
+import type { SimulationDrug, SimulationResult } from '../../engine/types';
 import { PlasmaChart } from './PlasmaChart';
 import { getPhysiologicalParameters } from '../../engine/allometric_scaling';
 import { exposureAuc } from '../../engine/exposure';
@@ -7,7 +7,7 @@ import { exposureAuc } from '../../engine/exposure';
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  drug: DrugProfile;
+  drug: SimulationDrug;
   humanResult: SimulationResult;
   mouseResult: SimulationResult;
 }
@@ -20,7 +20,7 @@ export function SpeciesComparisonModal({ isOpen, onClose, drug, humanResult, mou
     ['Body mass (kg)', human.bodyWeightKg, mouse.bodyWeightKg],
     ['Apparent volume (L)', drug.volumeOfDistributionVd * human.bodyWeightKg, drug.volumeOfDistributionVd * mouse.bodyWeightKg],
     ['Total clearance (L/h)', drug.baseHepaticClearance + drug.baseRenalClearance, (drug.baseHepaticClearance + drug.baseRenalClearance) * mouse.hepaticMetabolicFactor],
-    ['AUC over 24 h (mg·h/L)', exposureAuc(humanResult), exposureAuc(mouseResult)],
+    ['AUC over ' + humanResult.totalDurationHours + ' h (mg·h/L)', exposureAuc(humanResult), exposureAuc(mouseResult)],
   ] as const;
   useEffect(() => {
     if (isOpen) dialog.current?.showModal();
@@ -30,7 +30,7 @@ export function SpeciesComparisonModal({ isOpen, onClose, drug, humanResult, mou
   return (
     <dialog ref={dialog} onCancel={onClose} className="research-dialog" aria-labelledby="species-heading">
       <header><h2 id="species-heading">Species comparison</h2><button onClick={onClose}>Close</button></header>
-      <p>{drug.name} · {humanResult.route === 'iv' ? 'IV bolus' : 'Oral'} · Single dose</p>
+      <p>{drug.name} · {humanResult.route === 'iv' ? 'IV bolus' : 'Oral'} · {humanResult.dosingIntervalHours ? 'Every ' + humanResult.dosingIntervalHours + ' h' : 'Single administration'}</p>
       <PlasmaChart result={humanResult} label="Human simulation" comparison={mouseResult} />
       <table><thead><tr><th>Scenario</th><th>Dose (mg)</th><th>Peak (mg/L)</th><th>Peak time (h)</th></tr></thead>
         <tbody>{[humanResult, mouseResult].map(result => <tr key={result.species}>

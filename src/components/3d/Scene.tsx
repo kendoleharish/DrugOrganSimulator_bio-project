@@ -7,10 +7,12 @@ import { CameraRig } from './CameraRig';
 import { 
   AnatomySex, 
   AnatomySystem, 
+  ANATOMICAL_CAMERA_PRESETS,
   ORGAN_INFO_MAP 
 } from '../../types/ui';
 import { Html, useGLTF } from '@react-three/drei';
 import { anatomyMetric } from '../../engine/anatomyMetrics';
+import { organGroups, type OrganSignal } from '../../engine/organEvidence';
 import { SimulationTimeStep } from '../../engine/types';
 import { ANATOMY_BY_KEY } from 'open-anatomy-3d';
 
@@ -67,7 +69,9 @@ interface SceneProps {
   isolatedKey: string | null;
   viewPreset: { id: string; trigger: number } | string | null;
   focusTrigger?: number;
+  background?: string;
   stressHeatmapVisible?: boolean;
+  organSignals?: OrganSignal[];
   onSelectKey: (key: string | null) => void;
   onHoverKey: (key: string | null) => void;
 }
@@ -83,7 +87,9 @@ export const Scene: React.FC<SceneProps> = ({
   isolatedKey,
   viewPreset,
   focusTrigger = 0,
+  background = '#000000',
   stressHeatmapVisible = true,
+  organSignals = [],
   onSelectKey,
   onHoverKey
 }) => {
@@ -175,7 +181,7 @@ export const Scene: React.FC<SceneProps> = ({
         frameloop={visible && tabActive ? 'demand' : 'never'}
         dpr={[1, 1.5]}
         fallback={<p className="scene-loading">WebGL is unavailable. Simulation controls remain accessible.</p>}
-        camera={{ position: [0, 0.95, 2.2], fov: 40 }}
+        camera={{ position: ANATOMICAL_CAMERA_PRESETS.full.position, fov: 40 }}
         gl={{ 
           antialias: true, 
           preserveDrawingBuffer: true,
@@ -186,7 +192,7 @@ export const Scene: React.FC<SceneProps> = ({
         }}
         onPointerMissed={() => onSelectKey(null)}
       >
-        <color attach="background" args={['#000000']} />
+        <color attach="background" args={[background]} />
         <ResumeRendering active={visible && tabActive} />
         <Suspense fallback={<Html center><span className="scene-loading">Loading anatomyâ€¦</span></Html>}>
           <StudioEnvironment />
@@ -215,6 +221,21 @@ export const Scene: React.FC<SceneProps> = ({
             viewPreset={viewPreset}
             focusTrigger={focusTrigger}
           />
+          {organSignals.flatMap(signal => {
+            const group = organGroups[signal.organ];
+            return group.keys.flatMap(key => {
+              const position = structuresMap.get(key)?.center ?? ORGAN_INFO_MAP[key]?.position;
+              if (!position || (isolatedKey && isolatedKey !== key) || (!isolatedKey && structuresMap.size === 0)) return [];
+              const label = group.name + (signal.caution ? ' · Published caution' : ' · Modeled disposition');
+              return <Html key={key} position={position} center zIndexRange={[8, 2]}>
+                <button type="button" className={'organ-pin ' + (signal.caution ? 'has-caution' : 'has-disposition')}
+                  title={label} aria-label={'Focus ' + label} onPointerDown={event => event.stopPropagation()}
+                  onClick={event => { event.stopPropagation(); onSelectKey(key); }}>
+                  {signal.caution ? '!' : '●'}
+                </button>
+              </Html>;
+            });
+          })}
         </Suspense>
       </Canvas>
       </AnatomyViewport> : <p className="scene-loading" role="status">WebGL is unavailable. Simulation controls remain accessible.</p>}

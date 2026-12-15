@@ -6,9 +6,11 @@ interface Props {
   result: SimulationResult;
   comparison?: SimulationResult;
   label?: string;
+  comparisonLabel?: string;
+  timeHours?: number;
 }
 
-export const PlasmaChart = memo(function PlasmaChart({ result, comparison, label = 'Simulation' }: Props) {
+export const PlasmaChart = memo(function PlasmaChart({ result, comparison, label = 'Simulation', comparisonLabel = 'Mouse simulation', timeHours }: Props) {
   const [logScale, setLogScale] = useState(false);
   const measured = !comparison && referenceApplies(result);
   const metrics = measured ? validationMetrics(result) : null;
@@ -17,7 +19,7 @@ export const PlasmaChart = memo(function PlasmaChart({ result, comparison, label
   const height = 85;
   const axisLeft = 37;
   const axisBottom = 103;
-  const end = result.totalDurationHours;
+  const end = Math.max(result.totalDurationHours, comparison?.totalDurationHours ?? 0);
   const x = (time: number) => axisLeft + time / end * width;
   const floor = maximum / 1000;
   const y = (value: number) => axisBottom - (logScale
@@ -36,13 +38,14 @@ export const PlasmaChart = memo(function PlasmaChart({ result, comparison, label
       </g>)}
       {[0,0.25,0.5,0.75,1].map(f => <text key={f} x={x(end*f)} y="118" textAnchor="middle" fill="currentColor" fontSize="9">{end*f}</text>)}
       <text x="159" y="133" textAnchor="middle" fill="currentColor" fontSize="10">Time after first dose (h)</text>
-      <polyline points={series(result)} fill="none" stroke="#8cbbff" strokeWidth="2"/>
-      {comparison && <polyline points={series(comparison)} fill="none" stroke="#d5a565" strokeWidth="2" strokeDasharray="4 2"/>}
+      <polyline points={series(result)} fill="none" stroke="#398780" strokeWidth="2"/>
+      {comparison && <polyline points={series(comparison)} fill="none" stroke="#b67440" strokeWidth="2" strokeDasharray="4 2"/>}
+      {timeHours !== undefined && <line x1={x(timeHours)} x2={x(timeHours)} y1={18} y2={axisBottom} stroke="currentColor" strokeWidth="1" strokeDasharray="2 2" />}
       {measured && observedPlasma.map(point => <circle key={point.timeHours} cx={x(point.timeHours)} cy={y(point.concentrationMgL)} r="3" fill="#f0bd83"/>)}
     </svg>
-    <small><span style={{color:'#8cbbff'}}>━</span> {label} {comparison && <><span style={{color:'#d5a565'}}>┄</span> Mouse simulation</>}</small>
+    <small><span style={{color:'#398780'}}>━</span> {label} {comparison && <><span style={{color:'#b67440'}}>┄</span> {comparisonLabel}</>}</small>
     {metrics && <small>● FDA study means (digitized, 3–5 h) · RMSE {metrics.rmseMgL.toFixed(2)} mg/L</small>}
     {logScale && <small>Values below {floor.toPrecision(2)} mg/L are clipped to the display floor.</small>}
-    <details><summary>Accessible chart data</summary><table><thead><tr><th>Time (h)</th><th>{label} (mg/L)</th>{comparison && <th>Mouse (mg/L)</th>}</tr></thead><tbody>{result.timeline.filter((_, index) => index % 10 === 0 || index === result.timeline.length - 1).map(point => <tr key={point.timeHours}><td>{point.timeHours.toFixed(1)}</td><td>{point.plasmaConcentrationMgL.toPrecision(4)}</td>{comparison && <td>{comparison.timeline.find(other => Math.abs(other.timeHours - point.timeHours) < 1e-8)?.plasmaConcentrationMgL.toPrecision(4) ?? 'Unavailable'}</td>}</tr>)}</tbody></table><small>Table samples approximately hourly. Full calculated timeline is available in the scenario JSON export.</small></details>
+    <details><summary>Accessible chart data</summary><table><thead><tr><th>Time (h)</th><th>{label} (mg/L)</th>{comparison && <th>{comparisonLabel} (mg/L)</th>}</tr></thead><tbody>{result.timeline.filter((_, index) => index % 10 === 0 || index === result.timeline.length - 1).map(point => <tr key={point.timeHours}><td>{point.timeHours.toFixed(1)}</td><td>{point.plasmaConcentrationMgL.toPrecision(4)}</td>{comparison && <td>{comparison.timeline.find(other => Math.abs(other.timeHours - point.timeHours) < 1e-8)?.plasmaConcentrationMgL.toPrecision(4) ?? 'Unavailable'}</td>}</tr>)}</tbody></table><small>Table samples approximately hourly. Full calculated timeline is available in the scenario JSON export.</small></details>
   </figure>;
 });

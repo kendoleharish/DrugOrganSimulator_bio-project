@@ -1,287 +1,382 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { usePageMotion } from './hooks/usePageMotion';
-import { Header } from './components/ui/Header';
-import { DissectionControls } from './components/ui/DissectionControls';
-import { ClinicalOrganDossier } from './components/ui/ClinicalOrganDossier';
-import { TimelineController } from './components/ui/TimelineController';
-import { SpeciesComparisonModal } from './components/ui/SpeciesComparisonModal';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { DrugResearch } from './components/ui/DrugResearch';
+import { FabricaAtlas } from './components/ui/FabricaAtlas';
+import { PlasmaChart } from './components/ui/PlasmaChart';
 import { ReportModal } from './components/ui/ReportModal';
-import { ScenarioComparison } from './components/ui/ScenarioComparison';
-
+import { ResearchMethods } from './components/ui/ResearchMethods';
+import { SpeciesComparisonModal } from './components/ui/SpeciesComparisonModal';
+import { anatomyMetric } from './engine/anatomyMetrics';
 import { BENCHMARK_DRUGS } from './engine/drugs_dataset';
-import { defaultRoute, runPharmacokineticSimulation } from './engine/pharmacokinetics';
-import { AdministrationRoute, DrugProfile, Species, PatientPhenotype, SimulationResult } from './engine/types';
-import { AnatomySex, PhysiologicalSystem } from './types/ui';
+import { exposureAuc } from './engine/exposure';
+import { organEvidence, organGroups, organSignals, readOrganEvidence, simulationDrug, type AtlasSignals, type OrganEvidence } from './engine/organEvidence';
+import { runPharmacokineticSimulation, supportedRoutes } from './engine/pharmacokinetics';
+import { readScenario, referenceScenario, runHumanScenario, type Scenario } from './engine/scenario';
+import type { SimulationDrug } from './engine/types';
+import { ANATOMICAL_CAMERA_PRESETS, ORGAN_INFO_MAP, type AnatomySex, type PhysiologicalSystem } from './types/ui';
 
 const Scene = React.lazy(() => import('./components/3d/Scene').then(module => ({ default: module.Scene })));
+const initialScenario = referenceScenario();
+const defaultLayers: Record<PhysiologicalSystem, boolean> = {
+  skin: false, muscles: true, skeleton: true, nervous: false, cardiovascular: true,
+  respiratory: true, digestive: true, urinary: true, endocrine: false, reproductive: false
+};
+const organs = [
+  ['liver', 'Liver'], ['kidney_l', 'Left kidney'], ['kidney_r', 'Right kidney'],
+  ['stomach', 'Stomach'], ['small_intestine', 'Small intestine'], ['heart', 'Heart'],
+  ['brain', 'Brain'], ['lung_l', 'Left lung'], ['pancreas', 'Pancreas']
+];
+const storageKey = 'insilico.scenarios.v1';
+const evidenceKey = 'insilico.cautions.v1';
+function readEvidenceLibrary(): OrganEvidence[] {
+  try {
+    const stored = JSON.parse(localStorage.getItem(evidenceKey) || '[]');
+    return Array.isArray(stored) ? stored.flatMap(entry => {
+      try { return [readOrganEvidence({ ...entry, schemaVersion: 1 })]; }
+      catch { return []; }
+    }) : [];
+  } catch { return []; }
+}
+type Fields = Omit<Scenario, 'doseMg' | 'intervalHours' | 'durationHours'> & {
+  doseMg: string; intervalHours: string; durationHours: string;
+};
+function fieldsOf(scenario: Scenario): Fields {
+  return { ...scenario, doseMg: String(scenario.doseMg), intervalHours: String(scenario.intervalHours), durationHours: String(scenario.durationHours) };
+}
+function valuesOf(fields: Fields): Scenario {
+  return { ...fields, doseMg: fields.doseMg.trim() ? Number(fields.doseMg) : NaN,
+    intervalHours: fields.intervalHours.trim() ? Number(fields.intervalHours) : NaN,
+    durationHours: fields.durationHours.trim() ? Number(fields.durationHours) : NaN };
+}
+function download(name: string, data: string, type: string) {
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function readLibrary(): Record<string, Scenario> {
+  try { return JSON.parse(localStorage.getItem(storageKey) || '{}') ?? {}; }
+  catch { return {}; }
+}
 
-export const App: React.FC = () => {
-  const workspace = useRef<HTMLDivElement>(null);
-  usePageMotion(workspace);
-  // Core Pharmacokinetic Parameters
-  const [selectedDrug, setSelectedDrug] = useState<DrugProfile>(BENCHMARK_DRUGS[0]);
-  const [route, setRoute] = useState<AdministrationRoute>('oral');
-  const [species, setSpecies] = useState<Species>('human');
-  const [phenotype, setPhenotype] = useState<PatientPhenotype>('healthy_adult');
-  const [dosageMg, setDosageMg] = useState<number>(500);
-  const [dosingIntervalHours, setDosingIntervalHours] = useState<number>(0);
-
-  // Simulation Timeline Playback
-  const [currentStepIndex, setCurrentStepIndex] = useState<number>(0);
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
-
-  // 3D Anatomical Navigation & Dissection State
+export function App() {
+  const [active, setActive] = useState({ scenario: initialScenario, result: runHumanScenario(initialScenario) });
+  const [fields, setFields] = useState(() => fieldsOf(initialScenario));
+  const [pinned, setPinned] = useState<typeof active | null>(null);
+  const [library, setLibrary] = useState(readLibrary);
+  const [scenarioName, setScenarioName] = useState('');
+  const [savedName, setSavedName] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [error, setError] = useState('');
+  const [stepIndex, setStepIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [tab, setTab] = useState<'simulation' | 'atlas'>('simulation');
+  const [atlasOpened, setAtlasOpened] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [isolated, setIsolated] = useState<string | null>(null);
   const [sex, setSex] = useState<AnatomySex>('male');
-  const [dissectionDepth, setDissectionDepth] = useState<number>(0); // 0 (surface) to 100 (deep)
-  const [systemVisibility, setSystemVisibility] = useState<Record<PhysiologicalSystem, boolean>>({
-    skin: true,
-    muscles: true,
-    skeleton: true,
-    nervous: true,
-    cardiovascular: true,
-    respiratory: true,
-    digestive: true,
-    urinary: true,
-    endocrine: true,
-    reproductive: true
-  });
-
-  // Selected & Hovered Anatomical Structure
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
-  const [isolatedKey, setIsolatedKey] = useState<string | null>(null);
-  const [viewPreset, setViewPreset] = useState<{ id: string; trigger: number } | null>(null);
-  const [focusTrigger, setFocusTrigger] = useState<number>(0);
-  const [stressHeatmapVisible, setStressHeatmapVisible] = useState<boolean>(true);
-  const [toolsOpen, setToolsOpen] = useState<boolean>(false);
-  const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
-
-  // Modals
-  const [isReportOpen, setIsReportOpen] = useState<boolean>(false);
-  const [isSpeciesModalOpen, setIsSpeciesModalOpen] = useState<boolean>(false);
-
-  // Run Quantitative Systems Pharmacology Simulation
-  const simulationResult: SimulationResult = useMemo(() => {
-    return runPharmacokineticSimulation(
-      selectedDrug,
-      dosageMg,
-      species,
-      phenotype,
-      dosingIntervalHours,
-      dosingIntervalHours > 0 ? 48 : 24, route
-    );
-  }, [selectedDrug, dosageMg, species, phenotype, dosingIntervalHours, route]);
-
-  // Run Human & Rodent Models in parallel for Species Comparison Analysis
-  const humanComparisonResult: SimulationResult = useMemo(() => {
-    return runPharmacokineticSimulation(
-      selectedDrug,
-      dosageMg,
-      'human',
-      'healthy_adult',
-      0,
-      24, route
-    );
-  }, [selectedDrug, dosageMg, route]);
-
-  const mouseComparisonResult: SimulationResult = useMemo(() => {
-    return runPharmacokineticSimulation(
-      selectedDrug,
-      dosageMg,
-      'rodent',
-      'healthy_adult',
-      0,
-      24, route
-    );
-  }, [selectedDrug, dosageMg, route]);
-
-  // Handle drug switch: reset dosage to default standard dose
-  const handleSelectDrug = (drug: DrugProfile) => {
-    setSelectedDrug(drug);
-    setRoute(defaultRoute(drug));
-    setDosageMg(drug.standardDoseMg);
-    setCurrentStepIndex(0);
+  const [depth, setDepth] = useState(25);
+  const [layers, setLayers] = useState(defaultLayers);
+  const [overlay, setOverlay] = useState(true);
+  const [view, setView] = useState<{ id: string; trigger: number } | null>(null);
+  const [focus, setFocus] = useState(0);
+  const [report, setReport] = useState(false);
+  const [showSpecies, setShowSpecies] = useState(false);
+  const [evidenceLibrary, setEvidenceLibrary] = useState(readEvidenceLibrary);
+  const [labelOnlyId, setLabelOnlyId] = useState('');
+  const [evidenceStatus, setEvidenceStatus] = useState('');
+  const importInput = useRef<HTMLInputElement>(null);
+  const evidenceInput = useRef<HTMLInputElement>(null);
+  const step = active.result.timeline[stepIndex];
+  const allEvidence = [...organEvidence, ...evidenceLibrary];
+  const catalog: SimulationDrug[] = [...BENCHMARK_DRUGS, ...evidenceLibrary.flatMap(simulationDrug)];
+  const evidence = allEvidence.find(profile => profile.id === (labelOnlyId || active.scenario.drugId));
+  const signals = organSignals(labelOnlyId ? null : step, evidence);
+  const snapshot: AtlasSignals = {
+    name: evidence?.name ?? active.result.drug.name,
+    source: evidence?.source,
+    timeHours: labelOnlyId ? null : step.timeHours,
+    route: labelOnlyId ? null : active.result.route,
+    organs: signals,
   };
+  const selectedCaution = signals.find(signal => organGroups[signal.organ].keys.includes(selected ?? ''))?.caution;
+  const metric = selected ? anatomyMetric(selected, step) : undefined;
+  const dirty = Object.keys(fields).some(key => fields[key as keyof Fields] !== fieldsOf(active.scenario)[key as keyof Fields]);
+  const draftDrug: SimulationDrug = catalog.find(drug => drug.id === fields.drugId) ?? BENCHMARK_DRUGS[0];
 
-  // Safe bounds check on step index
-  const safeStepIndex = Math.min(currentStepIndex, simulationResult.timeline.length - 1);
-  const currentStep = simulationResult.timeline[safeStepIndex] || simulationResult.timeline[0];
-
-  // Simulation Playback Timer Loop
   useEffect(() => {
-    if (!isPlaying) return;
+    if (!playing) return;
+    const timer = window.setTimeout(() => {
+      if (stepIndex >= active.result.timeline.length - 1) setPlaying(false);
+      else setStepIndex(stepIndex + 1);
+    }, 105 / speed);
+    return () => window.clearTimeout(timer);
+  }, [active, playing, speed, stepIndex]);
 
-    const intervalTime = Math.max(16, Math.floor(100 / playbackSpeed));
-    const timer = setInterval(() => {
-      setCurrentStepIndex((prev) => {
-        if (prev >= simulationResult.timeline.length - 1) {
-          return 0; // Loop seamlessly
-        }
-        return prev + 1;
-      });
-    }, intervalTime);
-
-    return () => clearInterval(timer);
-  }, [isPlaying, playbackSpeed, simulationResult.timeline.length]);
-
-  // Handle Structure Selection & Camera Framing
-  const handleSelectKey = useCallback((key: string | null) => {
-    setSelectedKey(key);
-    setViewPreset(null);
-    setFocusTrigger((prev) => prev + 1);
+  function run(scenario: Scenario, success = 'Simulation updated.') {
+    setError('');
+    setFeedback('');
+    try {
+      const result = runHumanScenario(scenario, catalog);
+      setActive({ scenario, result });
+      setFields(fieldsOf(scenario));
+      setStepIndex(0);
+      setPlaying(false);
+      setLabelOnlyId('');
+      setFeedback(success);
+      return true;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The scenario could not run.');
+      return false;
+    }
+  }
+  function saveScenario() {
+    setError('');
+    const name = scenarioName.trim() || active.result.drug.name + ' · ' + active.scenario.doseMg + ' mg';
+    const next = { ...library, [name]: active.scenario };
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      setLibrary(next);
+      setSavedName(name);
+      setFeedback('Saved the displayed run.');
+    } catch { setError('Browser storage is unavailable for saving scenarios.'); }
+  }
+  async function importScenario(file: File) {
+    try {
+      if (file.size > 10_000_000) throw new Error('Choose a scenario JSON file smaller than 10 MB.');
+      run(readScenario(JSON.parse(await file.text())), 'Scenario loaded and simulated.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The scenario file could not be opened.');
+    } finally { if (importInput.current) importInput.current.value = ''; }
+  }
+  async function importEvidence(file: File) {
+    try {
+      if (file.size > 100_000) throw new Error('Choose a caution profile smaller than 100 KB.');
+      const profile = readOrganEvidence(JSON.parse(await file.text()));
+      if (organEvidence.some(entry => entry.id === profile.id) ||
+          evidenceLibrary.some(entry => entry.id === profile.id && entry.pk)) {
+        throw new Error('Use a new ID for a new or revised simulation profile.');
+      }
+      const [drug] = simulationDrug(profile);
+      if (drug) runHumanScenario(referenceScenario(drug), [drug]);
+      const next = [...evidenceLibrary.filter(entry => entry.id !== profile.id), profile];
+      localStorage.setItem(evidenceKey, JSON.stringify(next));
+      setEvidenceLibrary(next);
+      if (drug) {
+        setFields(fieldsOf(referenceScenario(drug)));
+        setLabelOnlyId('');
+        setEvidenceStatus('Simulation profile added. Enter a virtual dose and run the scenario.');
+      } else {
+        setLabelOnlyId(profile.id);
+        setEvidenceStatus('Caution profile saved in this browser.');
+      }
+    } catch (cause) {
+      setEvidenceStatus(cause instanceof Error ? cause.message : 'Unable to import the profile.');
+    } finally {
+      if (evidenceInput.current) evidenceInput.current.value = '';
+    }
+  }
+  function exportCsv() {
+    const header = 'model,drug_id,route,dose_mg,interval_h,window_h,time_h,plasma_mg_L,central_mg,oral_depot_mg,hepatic_eliminated_mg,renal_eliminated_mg,presystemic_loss_mg,administered_mg';
+    const scenario = active.scenario;
+    const run = ['first-order-pk-v1', scenario.drugId, scenario.route, scenario.doseMg, scenario.intervalHours, scenario.durationHours];
+    const rows = active.result.timeline.map(point => [...run, point.timeHours, point.plasmaConcentrationMgL, point.centralAmountMg,
+      point.gutAmountMg, point.hepaticEliminatedMg, point.renalEliminatedMg, point.presystemicLossMg, point.administeredMg].join(','));
+    download('insilico-' + active.scenario.drugId + '-timeline.csv', [header, ...rows].join('\n'), 'text/csv');
+  }
+  const select = useCallback((key: string | null) => {
+    setSelected(key);
+    setIsolated(previous => previous === key ? previous : null);
+    setView(null);
+    setFocus(value => value + 1);
   }, []);
-
-  // Handle Dedicated Focus Camera button click
-  const handleFocusCamera = useCallback(() => {
-    setViewPreset(null);
-    setFocusTrigger((prev) => prev + 1);
-  }, []);
-
-  // Handle Structure Isolation Toggle
-  const handleToggleIsolation = useCallback((key: string) => {
-    setIsolatedKey((prev) => (prev === key ? null : key));
-  }, []);
-
-  // Handle View Preset Trigger (always increments trigger so clicking the same viewpoint re-centers camera)
-  const handleSelectViewPreset = useCallback((preset: string) => {
-    setViewPreset((prev) => ({
-      id: preset,
-      trigger: (prev?.trigger ?? 0) + 1
-    }));
-  }, []);
-
-  // Handle System Visibility Toggle
-  const handleToggleSystem = useCallback((sys: PhysiologicalSystem) => {
-    setSystemVisibility((prev) => ({
-      ...prev,
-      [sys]: !prev[sys]
-    }));
-  }, []);
-
+  const onAtlasSelect = useCallback((key: string) => select(key), [select]);
+  function camera(id: string) {
+    setView(previous => ({ id, trigger: (previous?.trigger ?? 0) + 1 }));
+  }
   return (
-    <div ref={workspace} className={`workspace-shell ${toolsOpen ? 'tools-visible' : 'tools-hidden'} ${inspectorOpen ? 'inspector-visible' : 'inspector-hidden'} relative w-screen h-screen overflow-hidden bg-[#090b10] select-none text-slate-100 font-sans`}>
-      {/* 1. Clinical Navigation Bar */}
-      <Header
-        selectedDrug={selectedDrug}
-        species={species}
-        phenotype={phenotype}
-        dosageMg={dosageMg}
-        onSelectDrug={handleSelectDrug}
-        onToggleSpecies={(sp) => {
-          setSpecies(sp);
-          setCurrentStepIndex(0);
-        }}
-        onSelectPhenotype={(ph) => {
-          setPhenotype(ph);
-          setCurrentStepIndex(0);
-        }}
-        onSetQuickDose={(dose) => {
-          setDosageMg(dose);
-          setCurrentStepIndex(0);
-        }}
-        onOpenReport={() => setIsReportOpen(true)}
-        onOpenSpeciesModal={() => setIsSpeciesModalOpen(true)}
-        toolsOpen={toolsOpen}
-        inspectorOpen={inspectorOpen}
-        onToggleTools={() => setToolsOpen(value => !value)}
-        onToggleInspector={() => setInspectorOpen(value => !value)}
-      />
+    <div className="insilico-workspace">
+      <header className="lab-header">
+        <div className="lab-brand"><span className="brand-emblem" aria-hidden="true">I</span><div><strong>InSilico</strong><span>Drug Organ Simulator</span></div></div>
+        <nav aria-label="Workspace">
+          <button type="button" aria-current={tab === 'simulation' ? 'page' : undefined} onClick={() => setTab('simulation')}>Simulation</button>
+          <button type="button" aria-current={tab === 'atlas' ? 'page' : undefined} onClick={() => { setAtlasOpened(true); setTab('atlas'); setPlaying(false); }}>Fabrica Atlas</button>
+        </nav>
+        <div className="lab-actions"><DrugResearch /><ResearchMethods /><button type="button" onClick={() => setReport(true)}>Export report</button></div>
+      </header>
 
-      {/* 2. Full-Viewport 3D Anatomical WebGL Canvas */}
-      <main className="scene-parallax w-full h-full">
-        <div className="stage-intro" data-reveal><div><h1>Explore drug disposition.</h1><p>Educational research · calculated systemic PK</p></div><ScenarioComparison result={simulationResult} /></div>
-        <React.Suspense fallback={<div className="scene-loading" role="status">Preparing the anatomy viewer…</div>}><Scene
-          currentStep={currentStep}
-          sex={sex}
-          dissectionDepth={dissectionDepth}
-          systemVisibility={systemVisibility}
-          selectedKey={selectedKey}
-          hoveredKey={hoveredKey}
-          isolatedKey={isolatedKey}
-          viewPreset={viewPreset}
-          focusTrigger={focusTrigger}
-          stressHeatmapVisible={stressHeatmapVisible}
-          onSelectKey={handleSelectKey}
-          onHoverKey={setHoveredKey}
-        /></React.Suspense>
+      <main className="lab-grid" hidden={tab !== 'simulation'}>
+        <aside className="lab-left" aria-label="Scenario controls">
+          <div className="panel-heading"><h2>Scenario</h2><span>Human reference</span></div>
+          <form onSubmit={event => { event.preventDefault(); run(valuesOf(fields)); }} className="scenario-form">
+            <label>Compound<select aria-label="Compound" value={fields.drugId} onChange={event => {
+              const drug = catalog.find(candidate => candidate.id === event.target.value);
+              if (drug) setFields(fieldsOf(referenceScenario(drug)));
+            }}>{catalog.map(drug => <option value={drug.id} key={drug.id}>{drug.name}{drug.parameterSource ? ' (imported)' : ''}</option>)}</select></label>
+            <label>Route<select aria-label="Route" value={fields.route} onChange={event => setFields({ ...fields, route: event.target.value === 'iv' ? 'iv' : 'oral' })}>
+              {supportedRoutes(draftDrug).map(route => <option key={route} value={route}>{route === 'oral' ? 'Oral' : 'IV bolus'}</option>)}
+            </select></label>
+            {draftDrug.parameterSource && <small>Imported parameters · <a href={draftDrug.parameterSource} target="_blank" rel="noreferrer">Source</a></small>}
+            <label>Virtual dose (mg)<input type="number" min="0" step="any" required value={fields.doseMg} onChange={event => setFields({ ...fields, doseMg: event.target.value })} /></label>
+            <div className="field-pair">
+              <label>Interval (h)<input type="number" min="0" step="any" required value={fields.intervalHours} onChange={event => setFields({ ...fields, intervalHours: event.target.value })} /></label>
+              <label>Window (h)<input type="number" min="0.1" max="168" step="any" required value={fields.durationHours} onChange={event => setFields({ ...fields, durationHours: event.target.value })} /></label>
+            </div>
+            <small>Use 0 for a single administration.</small>
+            <button type="submit" className="lab-primary">Run simulation</button>
+            <button type="button" onClick={() => run(referenceScenario(), 'Reference scenario restored.')}>Reset reference case</button>
+          </form>
+          {!dirty && !error && !feedback && <p className="lab-status">Change the virtual dose and run it, then move the timeline or select an organ to explore the results.</p>}
+          {dirty && <p className="lab-status">Inputs changed. Results still show the last run.</p>}
+          {error && <p className="lab-status lab-error" role="alert">{error}</p>}
+          {feedback && <p className="lab-status" role="status">{feedback}</p>}
+          <details className="lab-details"><summary>Saved scenarios</summary>
+            <label>Scenario name<input value={scenarioName} maxLength={80} onChange={event => setScenarioName(event.target.value)} /></label>
+            <button type="button" onClick={saveScenario}>Save displayed run</button>
+            <label>Saved runs<select value={savedName} onChange={event => setSavedName(event.target.value)}>
+              <option value="">Select a saved run</option>{Object.keys(library).map(name => <option key={name}>{name}</option>)}
+            </select></label>
+            <button type="button" disabled={!savedName || !Object.prototype.hasOwnProperty.call(library, savedName)} onClick={() => run(library[savedName], 'Saved run opened.')}>Open saved run</button>
+            <button type="button" onClick={() => importInput.current?.click()}>Import scenario JSON</button>
+            <input hidden ref={importInput} type="file" accept=".json,application/json" onChange={event => {
+              const file = event.target.files?.[0];
+              if (file) void importScenario(file);
+            }} />
+          </details>
+          <details className="lab-details"><summary>Anatomy layers</summary>
+            <label>Atlas body<select value={sex} onChange={event => setSex(event.target.value === 'female' ? 'female' : 'male')}>
+              <option value="male">Male anatomy</option><option value="female">Female anatomy</option>
+            </select></label>
+            <label>Dissection depth<input type="range" min="0" max="100" value={depth} onChange={event => setDepth(Number(event.target.value))} /></label>
+            {Object.entries(layers).filter(([key]) => key !== 'reproductive').map(([key, visible]) => (
+              <label className="layer-check" key={key}><input type="checkbox" checked={visible} onChange={event => setLayers({ ...layers, [key]: event.target.checked })} />{key}</label>
+            ))}
+          </details>
+          <details className="lab-details"><summary>Drug caution library</summary>
+            <label>Label reference
+              <select aria-label="Label reference" value={labelOnlyId} onChange={event => setLabelOnlyId(event.target.value)}>
+                <option value="">Use the active compound</option>
+                {allEvidence.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            <small>Import a label mapping. To enable runs for a new compound, supply a sourced human PK profile.</small>
+            <div className="lab-row">
+              <button type="button" onClick={() => evidenceInput.current?.click()}>Import caution profile</button>
+              <button type="button" onClick={() => download('insilico-caution-template.json', JSON.stringify({
+                schemaVersion: 1, id: 'new-compound', name: 'Compound name', source: '',
+                cautions: [{ organ: 'liver', summary: '' }],
+                  supportedOrgans: Object.keys(organGroups), pk: null,
+              }, null, 2), 'application/json')}>Get template</button>
+              <button type="button" onClick={() => download('insilico-simulation-profile-template.json', JSON.stringify({
+                schemaVersion: 1, id: 'new-compound', name: 'Compound name', source: '',
+                cautions: [{ organ: 'liver', summary: '' }],
+                pk: { supportedRoutes: ['oral', 'iv'], volumeOfDistributionVd: null, baseHepaticClearance: null,
+                  baseRenalClearance: null, absorptionRateKa: null, oralBioavailability: null },
+              }, null, 2), 'application/json')}>Get PK template</button>
+            </div>
+            <input ref={evidenceInput} hidden type="file" accept=".json,application/json" onChange={event => {
+              const file = event.target.files?.[0];
+              if (file) void importEvidence(file);
+            }} />
+            {evidenceStatus && <p className="lab-status" role="status">{evidenceStatus}</p>}
+          </details>
+        </aside>
+
+        <section className="lab-center" aria-labelledby="lab-title">
+          <div className="lab-stage-heading"><div><h1 id="lab-title">Drug disposition</h1><p>{active.result.drug.name} · {active.result.route === 'oral' ? 'Oral' : 'IV bolus'} · {active.scenario.doseMg} mg virtual input</p></div>
+            <div className="lab-stage-actions">
+              {(['full', 'anterior', 'posterior'] as const).map((id, index) => <button type="button" key={id}
+                title={ANATOMICAL_CAMERA_PRESETS[id].name} onClick={() => camera(id)}>{['Full body', 'Front', 'Back'][index]}</button>)}
+              <button type="button" aria-pressed={overlay} onClick={() => setOverlay(value => !value)}>Organ markers</button>
+            </div>
+          </div>
+          <div className="lab-viewport">
+            <React.Suspense fallback={<p className="scene-loading">Preparing the anatomy viewer…</p>}>
+              <Scene currentStep={step} sex={sex} dissectionDepth={depth} systemVisibility={layers}
+                selectedKey={selected} hoveredKey={hovered} isolatedKey={isolated} viewPreset={view} focusTrigger={focus}
+                stressHeatmapVisible={overlay && !labelOnlyId} organSignals={overlay ? signals : []}
+                onSelectKey={select} onHoverKey={setHovered} background="#ebe2d4" />
+            </React.Suspense>
+          </div>
+          <section className="lab-organ-signals" aria-label="Organ markers">
+            <p><strong>{labelOnlyId ? snapshot.name + ' · label only' : 'Organ markers'}</strong>
+              <span><i /> Modeled disposition</span><span><i className="caution-dot" /> Published caution</span></p>
+            <div className="lab-row">{signals.map(signal => <button type="button" key={signal.organ}
+              className={signal.caution ? 'has-caution' : 'has-disposition'} onClick={() => select(organGroups[signal.organ].keys[0])}
+              aria-label={organGroups[signal.organ].name + (signal.caution ? ' · Published caution' : ' · Modeled disposition')}>
+              {signal.caution ? '!' : '●'} {organGroups[signal.organ].name}
+            </button>)}</div>
+            <small>{labelOnlyId ? 'The chart and timeline retain the last simulated compound.' : 'Caution markers come from published sources and stay independent of dose and time.'}</small>
+          </section>
+          <div className="lab-timeline">
+            <div><button type="button" onClick={() => {
+              if (!playing && stepIndex === active.result.timeline.length - 1) setStepIndex(0);
+              setPlaying(!playing);
+            }}>{playing ? 'Pause' : 'Play'}</button>
+            <button type="button" onClick={() => { setPlaying(false); setStepIndex(0); }}>Reset time</button>
+            <output>{step.timeHours.toFixed(1)} / {active.result.totalDurationHours} h</output></div>
+            <input aria-label="Simulation time" type="range" min="0" max={active.result.timeline.length - 1} value={stepIndex}
+              onChange={event => { setPlaying(false); setStepIndex(Number(event.target.value)); }}
+              aria-valuetext={step.timeHours.toFixed(2) + ' hours'} />
+            <label>Speed <select value={speed} onChange={event => setSpeed(Number(event.target.value))}>
+              {[0.5, 1, 2, 4].map(rate => <option key={rate} value={rate}>{rate}×</option>)}
+            </select></label>
+          </div>
+        </section>
+
+        <aside className="lab-right" aria-label="Simulation results">
+          <div className="panel-heading"><h2>Results</h2><span>Systemic pharmacokinetics</span></div>
+          <dl className="lab-metrics">
+            <div><dt>Plasma now</dt><dd>{step.plasmaConcentrationMgL.toFixed(2)} <small>mg/L</small></dd></div>
+            <div><dt>Peak plasma</dt><dd>{active.result.cMax.toFixed(2)} <small>mg/L</small></dd></div>
+            <div><dt>Time to peak</dt><dd>{active.result.tMax.toFixed(1)} <small>h</small></dd></div>
+            <div><dt>AUC</dt><dd>{exposureAuc(active.result).toFixed(2)} <small>mg·h/L</small></dd></div>
+          </dl>
+          <PlasmaChart result={active.result} comparison={pinned?.result} timeHours={step.timeHours}
+            label={active.scenario.doseMg + ' mg run'} comparisonLabel={pinned ? pinned.result.drug.name + ' · ' + pinned.scenario.doseMg + ' mg reference' : undefined} />
+          <div className="lab-row">
+            <button type="button" onClick={() => setPinned(active)}>Pin for comparison</button>
+            {pinned && <button type="button" onClick={() => setPinned(null)}>Clear comparison</button>}
+          </div>
+          {pinned && <p className="lab-status">Reference · {pinned.result.drug.name} · {pinned.scenario.doseMg} mg · {pinned.scenario.route.toUpperCase()} · {pinned.scenario.intervalHours ? 'every ' + pinned.scenario.intervalHours + ' h' : 'single administration'} · {pinned.scenario.durationHours} h</p>}
+          <div className="lab-organ">
+            <h2>Organ inspector</h2>
+            <label>Structure<select aria-label="Inspect organ" value={selected || ''} onChange={event => select(event.target.value || null)}>
+              <option value="">Choose a structure</option>
+              {selected && !organs.some(([id]) => id === selected) && <option value={selected}>{ORGAN_INFO_MAP[selected]?.name || selected.replaceAll('_', ' ')}</option>}
+              {organs.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+            </select></label>
+            {selected ? <>{!labelOnlyId && <div className="organ-result"><span>{metric?.label ?? 'Anatomy only'}</span>{metric && <strong>{metric.amountMg.toFixed(2)} mg</strong>}
+              <p>{metric?.detail ?? 'This model has no organ exposure or response endpoint for this structure.'}</p></div>}
+              {selectedCaution && <div className="organ-result organ-caution"><span>Published caution · {snapshot.name}</span><p>{selectedCaution}</p>{snapshot.source && <a href={snapshot.source} target="_blank" rel="noreferrer">Open source</a>}</div>}
+              {labelOnlyId && !selectedCaution && <p>This profile has no mapped caution for this structure.</p>}
+              <div className="lab-row"><button type="button" onClick={() => { setView(null); setFocus(value => value + 1); }}>Focus</button>
+              <button type="button" aria-pressed={isolated === selected} onClick={() => setIsolated(isolated === selected ? null : selected)}>{isolated ? 'Show body' : 'Isolate'}</button></div>
+            </> : <p>Select a structure in the body or choose one above.</p>}
+          </div>
+          <div className="lab-row lab-bottom-actions">
+            <button type="button" onClick={exportCsv}>Download CSV</button>
+            <button type="button" disabled={Boolean(active.result.drug.parameterSource)} onClick={() => setShowSpecies(true)}>Species comparison</button>
+          </div>
+          <p className="lab-scope">Educational reference model. Organ colors represent modeled disposition. Tissue effects are outside this model’s scope.</p>
+        </aside>
       </main>
-
-      {/* 3. Left Anatomical Dissection & Viewport Controls Deck */}
-      <DissectionControls
-        dissectionDepth={dissectionDepth}
-        systemVisibility={systemVisibility}
-        sex={sex}
-        stressHeatmapVisible={stressHeatmapVisible}
-        isolatedKey={isolatedKey}
-        onSetDissectionDepth={setDissectionDepth}
-        onToggleSystem={handleToggleSystem}
-        onSetSex={setSex}
-        onToggleStressHeatmap={() => setStressHeatmapVisible(!stressHeatmapVisible)}
-        onSelectViewPreset={handleSelectViewPreset}
-        onClearIsolation={() => setIsolatedKey(null)}
-      />
-
-
-      {/* 5. Right Clinical Organ Dossier & Structure Directory */}
-      <ClinicalOrganDossier
-        selectedKey={selectedKey}
-        currentStep={currentStep}
-        drug={selectedDrug}
-        simulationResult={simulationResult}
-        isolatedKey={isolatedKey}
-        onSelectKey={handleSelectKey}
-        onToggleIsolation={handleToggleIsolation}
-        onFocusCamera={handleFocusCamera}
-      />
-
-      {/* 6. Bottom Pharmacokinetic Timeline Scrubber & Dose Configurator */}
-      <TimelineController
-        route={route}
-        onRouteChange={next => { setRoute(next); setCurrentStepIndex(0); }}
-        currentStepIndex={safeStepIndex}
-        totalSteps={simulationResult.timeline.length}
-        currentStep={currentStep}
-        isPlaying={isPlaying}
-        playbackSpeed={playbackSpeed}
-        dosageMg={dosageMg}
-        dosingIntervalHours={dosingIntervalHours}
-        drug={selectedDrug}
-        onTogglePlay={() => setIsPlaying(!isPlaying)}
-        onReset={() => {
-          setCurrentStepIndex(0);
-          setIsPlaying(false);
-        }}
-        onSeek={(idx) => {
-          setCurrentStepIndex(idx);
-          setIsPlaying(false);
-        }}
-        onSetSpeed={setPlaybackSpeed}
-        onChangeDosage={setDosageMg}
-        onChangeInterval={(inv) => {
-          setDosingIntervalHours(inv);
-          setCurrentStepIndex(0);
-        }}
-      />
-
-      {/* 7. Preclinical Interspecies Allometric Scaling Modal */}
-      <SpeciesComparisonModal
-        isOpen={isSpeciesModalOpen}
-        onClose={() => setIsSpeciesModalOpen(false)}
-        drug={selectedDrug}
-        humanResult={humanComparisonResult}
-        mouseResult={mouseComparisonResult}
-      />
-
-      {/* 8. Preclinical ADME & Safety Dossier PDF Report Modal */}
-      <ReportModal
-        isOpen={isReportOpen}
-        onClose={() => setIsReportOpen(false)}
-        result={simulationResult}
-        drug={selectedDrug}
-      />
+      {atlasOpened && <div hidden={tab !== 'atlas'} className="lab-atlas">
+        <div className="atlas-simulation-bar"><strong>{snapshot.name}</strong>{labelOnlyId ? <span>Label reference</span> :
+          <label>Simulation time <input aria-label="Atlas simulation time" type="range" min="0" max={active.result.timeline.length - 1}
+            value={stepIndex} onChange={event => setStepIndex(Number(event.target.value))} />
+            <output>{step.timeHours.toFixed(1)} h</output></label>}
+          {snapshot.source && <a href={snapshot.source} target="_blank" rel="noreferrer">Published caution source</a>}
+        </div>
+        <FabricaAtlas onSelect={onAtlasSelect} snapshot={snapshot} />
+      </div>}
+      <ReportModal isOpen={report} onClose={() => setReport(false)} result={active.result} drug={active.result.drug} />
+      {showSpecies && <SpeciesComparisonModal isOpen onClose={() => setShowSpecies(false)} drug={active.result.drug} humanResult={active.result}
+        mouseResult={runPharmacokineticSimulation(active.result.drug, active.scenario.doseMg, 'rodent', 'healthy_adult', active.scenario.intervalHours, active.scenario.durationHours, active.scenario.route)} />}
     </div>
   );
-};
-
+}
 export default App;
