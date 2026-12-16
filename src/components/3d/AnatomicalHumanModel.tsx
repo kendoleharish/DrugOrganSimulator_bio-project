@@ -157,7 +157,7 @@ export const AnatomicalHumanModel: React.FC<AnatomicalHumanModelProps> = ({
   onSelect,
   onStructuresDiscovered
 }) => {
-  const modelUrl = `/models/anatomy-${sex}.glb`;
+  const modelUrl = `${import.meta.env.BASE_URL}models/anatomy-${sex}.glb`;
 
   // Load GLB using Drei useGLTF with local MeshoptDecoder
   const { scene } = useGLTF(modelUrl, false, true, (loader) => {

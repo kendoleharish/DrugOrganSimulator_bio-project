@@ -46,7 +46,7 @@ export function FabricaAtlas({ onSelect, snapshot, visible }: {
     return () => window.removeEventListener('message', receive);
   }, [onSelect]);
   return <iframe ref={frame} className="fabrica-atlas-frame" title="Fabrica organ atlas"
-    sandbox="allow-scripts" src="/fabrica/index.html" onLoad={() => {
+    sandbox="allow-scripts" src={import.meta.env.BASE_URL + 'fabrica/index.html'} onLoad={() => {
       if (frame.current?.contentWindow) sendSnapshot(frame.current.contentWindow, latest.current);
     }} />;
 }

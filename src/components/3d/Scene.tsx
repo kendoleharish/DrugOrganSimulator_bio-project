@@ -29,7 +29,7 @@ class AnatomyViewport extends React.Component<AnatomyViewportProps, { failed: bo
   }
 
   retry = () => {
-    useGLTF.clear('/models/anatomy-' + this.props.sex + '.glb');
+    useGLTF.clear(import.meta.env.BASE_URL + 'models/anatomy-' + this.props.sex + '.glb');
     this.setState({ failed: false });
   };
 

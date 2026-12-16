@@ -55,7 +55,7 @@ export function DrugResearch({ onOpenProfile, onExportTemplate, onAddProfile }: 
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/research/half-life-model.json', { signal: controller.signal })
+    fetch(import.meta.env.BASE_URL + 'research/half-life-model.json', { signal: controller.signal })
       .then(response => { if (!response.ok) throw new Error('Model unavailable'); return response.json(); })
       .then(setModel)
       .catch(() => { if (!controller.signal.aborted) setModelError('The ML model could not load. Reopen this page to retry.'); });
