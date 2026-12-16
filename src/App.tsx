@@ -101,6 +101,8 @@ export function App() {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [tab, setTab] = useState<'simulation' | 'atlas'>('simulation');
+  const [section, setSection] = useState('setup');
+  useEffect(() => { window.scrollTo(0, 0); }, [section, tab]);
   const [atlasOpened, setAtlasOpened] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -215,6 +217,7 @@ export function App() {
         setEvidenceStatus('Simulation profile added. Enter a virtual dose and run the scenario.');
       } else {
         setLabelOnlyId(profile.id);
+        setSection('results');
         setEvidenceStatus('Caution profile saved in this browser.');
       }
   }
@@ -263,6 +266,7 @@ export function App() {
       setPlaying(false);
     }
     setTab('simulation');
+    setSection(drug ? 'setup' : 'results');
     return true;
   }
   function togglePlayback() {
@@ -281,11 +285,11 @@ export function App() {
     setIsolated(null);
     camera('full');
     setPlaying(true);
-    document.getElementById('lab-title')?.scrollIntoView({ block: 'start' });
+    setSection('anatomy');
   }
   return (
     <div className="insilico-workspace">
-      {tab === 'simulation' && <a className="workspace-skip" href="#simulation-results">Skip to results</a>}
+      {tab === 'simulation' && <a className="workspace-skip" href="#simulator-content">Skip to simulator content</a>}
       <header className="lab-header">
         <a className="lab-brand" href={import.meta.env.BASE_URL} aria-label="InSilico home"><span className="brand-emblem" aria-hidden="true">I</span><div><strong>InSilico</strong><span>Drug Organ Simulator</span></div></a>
         <nav aria-label="Workspace">
@@ -293,20 +297,24 @@ export function App() {
           <button type="button" aria-current={tab === 'atlas' ? 'page' : undefined} onClick={() => { setAtlasOpened(true); setTab('atlas'); setPlaying(false); }}>Fabrica Atlas</button>
         </nav>
         <div className="lab-actions"><DrugResearch onOpenProfile={openProfile} onExportTemplate={exportProfileTemplate}
-          onAddProfile={value => { addProfile(value); setTab('simulation'); setFeedback('Profile ready. Enter a virtual dose to start.'); setError(''); }} />
-          <ResearchMethods /><button type="button" disabled={!!labelOnlyId} onClick={() => setReport(true)}>Export report</button></div>
+          onAddProfile={value => { addProfile(value); setTab('simulation'); setSection('setup'); setFeedback('Profile ready. Enter a virtual dose to start.'); setError(''); }} />
+          <ResearchMethods /></div>
       </header>
 
-      {tab === 'simulation' && <nav className="lab-jumps" aria-label="Jump to workspace section">
-        <a href="#scenario-controls">Scenario</a><a href="#lab-title">3D view</a><a href="#simulation-results">Results</a>
+      {tab === 'simulation' && <nav className="lab-sections" aria-label="Simulator sections">
+        {Object.entries({ setup: 'Setup', anatomy: '3D Anatomy', results: 'Results', compare: 'Compare', reports: 'Reports' }).map(([id, title]) =>
+          <button type="button" key={id} aria-current={section === id ? 'page' : undefined}
+            disabled={!!labelOnlyId && (id === 'compare' || id === 'reports')}
+            onClick={() => { setSection(id); if (id !== 'anatomy') setPlaying(false); }}>{title}</button>
+        )}
       </nav>}
-      <main className="lab-grid" hidden={tab !== 'simulation'}>
-        <aside id="scenario-controls" tabIndex={-1} className="lab-left" aria-label="Scenario controls">
-          <div className="panel-heading"><h2>Scenario</h2><span>{populationProfiles[active.result.phenotype]}</span></div>
+      <main id="simulator-content" tabIndex={-1} className="lab-grid lab-section-layout" data-section={section} hidden={tab !== 'simulation'}>
+        <aside id="scenario-controls" tabIndex={-1} className="lab-left" aria-label="Scenario controls" hidden={section !== 'setup'}>
+          <div className="panel-heading"><h2>Simulation setup</h2><span>Choose a compound and set the virtual dose.</span></div>
           <form id="dose-form" onSubmit={event => {
             event.preventDefault();
             if ((event.nativeEvent as SubmitEvent).submitter?.id === 'administer') administer();
-            else run(valuesOf(fields));
+            else if (run(valuesOf(fields))) setSection('results');
           }} className="scenario-form">
             <label>Compound<select aria-label="Compound" value={fields.drugId} onChange={event => {
               const drug = catalog.find(candidate => candidate.id === event.target.value);
@@ -345,9 +353,11 @@ export function App() {
               <label>Window (h)<input type="number" min="0.1" max="168" step="any" required value={fields.durationHours} onChange={event => setFields({ ...fields, durationHours: event.target.value })} /></label>
             </div>
             <small>Use 0 for a single administration.</small>
-            <button type="submit" id="administer" className="lab-primary">{fields.route === 'iv' ? 'Inject virtual dose' : 'Give virtual oral dose'}</button>
-            <button type="submit">Run simulation</button>
-            <button type="button" onClick={() => run(referenceScenario(), 'Reference scenario restored.')}>Reset reference case</button>
+            <div className="lab-row lab-run-actions">
+              <button type="submit" id="administer" className="lab-primary">{fields.route === 'iv' ? 'Inject virtual dose' : 'Give virtual oral dose'}</button>
+              <button type="submit">Run simulation</button>
+            </div>
+            <button type="button" className="lab-reset" onClick={() => run(referenceScenario(), 'Reference scenario restored.')}>Reset reference case</button>
           </form>
           {!dirty && !error && !feedback && <p className="lab-status">Give a virtual dose to start playback, or run a paused simulation for comparison.</p>}
           {dirty && <p className="lab-status">Inputs changed. Results still show the last run.</p>}
@@ -366,18 +376,13 @@ export function App() {
               if (file) void importScenario(file);
             }} />
           </details>
-          <details className="lab-details"><summary>Anatomy layers</summary>
-            <label>Atlas body<select value={sex} onChange={event => setSex(event.target.value === 'female' ? 'female' : 'male')}>
-              <option value="male">Male anatomy</option><option value="female">Female anatomy</option>
-            </select></label>
-            <label>Dissection depth<input type="range" min="0" max="100" value={depth} onChange={event => setDepth(Number(event.target.value))} /></label>
-            {Object.entries(layers).filter(([key]) => key !== 'reproductive').map(([key, visible]) => (
-              <label className="layer-check" key={key}><input type="checkbox" checked={visible} onChange={event => setLayers({ ...layers, [key]: event.target.checked })} />{key}</label>
-            ))}
-          </details>
           <details className="lab-details"><summary>Drug caution library</summary>
             <label>Label reference
-              <select aria-label="Label reference" value={labelOnlyId} onChange={event => { setLabelOnlyId(event.target.value); setPlaying(false); }}>
+              <select aria-label="Label reference" value={labelOnlyId} onChange={event => {
+                setLabelOnlyId(event.target.value);
+                setPlaying(false);
+                if (event.target.value) setSection('results');
+              }}>
                 <option value="">Use the active compound</option>
                 {allEvidence.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
@@ -400,7 +405,7 @@ export function App() {
           </details>
         </aside>
 
-        <section className="lab-center" aria-labelledby="lab-title">
+        <section className="lab-center" aria-labelledby="lab-title" hidden={section !== 'anatomy'}>
           <div className="lab-stage-heading"><div><h1 id="lab-title" tabIndex={-1}>{labelOnlyId ? 'Label review' : 'Drug disposition'}</h1>
             {labelOnlyId ? <p>{snapshot.name} · Reference only</p> :
               <p>{active.result.drug.name} · {active.result.route === 'oral' ? 'Oral' : 'IV bolus'} · {active.scenario.doseMg} mg · {active.scenario.intervalHours ? 'Every ' + active.scenario.intervalHours + ' h' : 'Single dose'}</p>}</div>
@@ -416,12 +421,12 @@ export function App() {
               <span>{step.administeredMg.toLocaleString()} mg administered</span>
               <button type="button" onClick={togglePlayback}>{playing ? 'Pause playback' : stepIndex === active.result.timeline.length - 1 ? 'Replay dose' : 'Start playback'}</button>
             </div>}
-            <React.Suspense fallback={<p className="scene-loading">Preparing the anatomy viewer…</p>}>
+            {section === 'anatomy' && tab === 'simulation' && <React.Suspense fallback={<p className="scene-loading">Preparing the anatomy viewer…</p>}>
               <Scene currentStep={step} sex={sex} dissectionDepth={depth} systemVisibility={layers}
                 selectedKey={selected} hoveredKey={hovered} isolatedKey={isolated} viewPreset={view} focusTrigger={focus}
                 stressHeatmapVisible={overlay && !labelOnlyId} organSignals={overlay ? signals : []}
                 onSelectKey={select} onHoverKey={setHovered} background="#ebe2d4" />
-            </React.Suspense>
+            </React.Suspense>}
           </div>
           <section className="lab-organ-signals" aria-label="Organ markers">
             <p><strong>{labelOnlyId ? snapshot.name + ' · label only' : 'Organ markers'}</strong>
@@ -448,15 +453,17 @@ export function App() {
           </div>
         </section>
 
-        <aside id="simulation-results" tabIndex={-1} className="lab-right" aria-label="Simulation results">
-          {labelOnlyId ? <section className="label-review">
+        <aside id="simulation-results" tabIndex={-1} className="lab-right" aria-label="Simulation results" hidden={section === 'setup'}>
+          {labelOnlyId ? <section className="label-review" hidden={section !== 'results'}>
             <div className="panel-heading"><h2>{snapshot.name}</h2><span>Selected label cautions</span></div>
             {signals.map(signal => <div key={signal.organ}>
-              <button type="button" className="has-caution" onClick={() => select(organGroups[signal.organ].keys[0])}>{organGroups[signal.organ].name}</button>
+              <button type="button" className="has-caution" onClick={() => { select(organGroups[signal.organ].keys[0]); setSection('anatomy'); }}>{organGroups[signal.organ].name}</button>
               <p>{signal.caution}</p>
             </div>)}
             {snapshot.source && <a href={snapshot.source} target="_blank" rel="noreferrer">Read source</a>}
+            <button type="button" onClick={() => setLabelOnlyId('')}>Return to simulation results</button>
           </section> : <>
+          <div className="lab-results-overview" hidden={section !== 'results'}>
           <div className="panel-heading"><h2>Results</h2><span>{active.result.drug.name} · {step.timeHours.toFixed(1)} h</span></div>
           {dirty && <p className="lab-status">Showing the last run. Run the edited scenario to update these results and exports.</p>}
           {!!active.scenario.conditions?.length && <details className="lab-details">
@@ -475,7 +482,7 @@ export function App() {
               if (active.result.route === 'iv' && (key === 'stomach' || label === 'Presystemic loss')) return null;
               const share = step.administeredMg ? amount / step.administeredMg : 0;
               return <div key={label}>
-                {key && !labelOnlyId ? <button type="button" onClick={() => select(key)}>{label}</button> : <span>{label}</span>}
+                {key ? <button type="button" onClick={() => { select(key); setSection('anatomy'); }}>{label}</button> : <span>{label}</span>}
                 <span>{amount.toFixed(2)} mg</span>
                 <progress aria-label={label} value={share} max={1} />
               </div>;
@@ -494,14 +501,18 @@ export function App() {
             label={active.scenario.doseMg + ' mg · ' + populationProfiles[active.result.phenotype]}
             comparisonLabel={pinned ? pinned.result.drug.name + ' · ' + pinned.scenario.doseMg + ' mg reference · ' + populationProfiles[pinned.result.phenotype] : undefined} />
           </section>
-          <section className="lab-result-group" aria-labelledby="comparison-heading">
+          </div>
+          <section className="lab-result-group" aria-labelledby="comparison-heading" hidden={section !== 'compare'}>
           <h3 id="comparison-heading">Run comparison</h3>
+          {dirty && <p>Comparison uses the last completed run.</p>}
+          {!pinned && <p>Pin this run, then change a setting in Setup and run another simulation.</p>}
           <div className="lab-row">
             <button type="button" onClick={() => setPinned(active)}>Pin for comparison</button>
             {pinned && <button type="button" onClick={() => setPinned(null)}>Clear comparison</button>}
             <button type="button" disabled={Boolean(active.result.drug.parameterSource)} onClick={() => setShowSpecies(true)}>Species comparison</button>
           </div>
           {pinned && <p className="lab-status">Reference · {pinned.result.drug.name} · {pinned.scenario.doseMg} mg · {pinned.scenario.route.toUpperCase()} · {pinned.scenario.intervalHours ? 'every ' + pinned.scenario.intervalHours + ' h' : 'single administration'} · {pinned.scenario.durationHours} h</p>}
+          {pinned && <button type="button" onClick={() => setSection('results')}>View overlaid chart</button>}
           {comparison && pinned && <section className="run-comparison">
             <table>
               <caption>Shared window · 0–{comparison.hours} h</caption>
@@ -522,7 +533,7 @@ export function App() {
           </section>}
           </section>
           </>}
-          <div className="lab-organ" data-selected={!!selected}>
+          <div className="lab-organ" data-selected={!!selected} hidden={section !== 'anatomy'}>
             <h2>Organ inspector</h2>
             <label>Structure<select aria-label="Inspect organ" value={selected || ''} onChange={event => select(event.target.value || null)}>
               <option value="">Choose a structure</option>
@@ -536,9 +547,20 @@ export function App() {
               <div className="lab-row"><button type="button" onClick={() => { setView(null); setFocus(value => value + 1); }}>Focus</button>
               <button type="button" aria-pressed={isolated === selected} onClick={() => setIsolated(isolated === selected ? null : selected)}>{isolated ? 'Show body' : 'Isolate'}</button></div>
             </> : <p>Select a structure in the body or choose one above.</p>}
+            <details className="lab-details"><summary>Anatomy layers</summary>
+              <label>Atlas body<select value={sex} onChange={event => setSex(event.target.value === 'female' ? 'female' : 'male')}>
+                <option value="male">Male anatomy</option><option value="female">Female anatomy</option>
+              </select></label>
+              <label>Dissection depth<input type="range" min="0" max="100" value={depth} onChange={event => setDepth(Number(event.target.value))} /></label>
+              {Object.entries(layers).filter(([key]) => key !== 'reproductive').map(([key, visible]) => (
+                <label className="layer-check" key={key}><input type="checkbox" checked={visible} onChange={event => setLayers({ ...layers, [key]: event.target.checked })} />{key}</label>
+              ))}
+            </details>
           </div>
-          <section className="lab-result-group lab-bottom-actions" aria-labelledby="export-heading" hidden={!!labelOnlyId}>
+          <section className="lab-result-group lab-bottom-actions" aria-labelledby="export-heading" hidden={!!labelOnlyId || section !== 'reports'}>
             <h3 id="export-heading">Reports and data</h3>
+            <p>{active.result.drug.name} · {active.scenario.doseMg} mg · {populationProfiles[active.result.phenotype]}</p>
+            {dirty && <p>Exports use the last completed run.</p>}
             <div className="lab-row">
             <button type="button" onClick={exportCsv}>Download CSV</button>
             <button type="button" onClick={() => setReport(true)}>PDF or JSON report</button>

@@ -274,3 +274,53 @@
   .lab-viewport { margin-inline: 9px; }
   .lab-atlas { height: calc(100dvh - 110px); }
 }
+.lab-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  padding: 8px max(16px, calc((100% - 1160px) / 2));
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.insilico-workspace .lab-sections button { border-color: transparent; min-height: 44px; }
+.insilico-workspace .lab-sections button[aria-current] { border-color: #c2a393; }
+.lab-grid.lab-section-layout {
+  display: block;
+  min-height: max(0px, calc(100dvh - 128px));
+  height: auto;
+  max-width: 1200px;
+  margin-inline: auto;
+  padding: clamp(14px, 3vw, 30px);
+}
+.lab-section-layout :is(.lab-left, .lab-right, .lab-center) {
+  overflow: visible;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  min-width: 0;
+}
+.lab-section-layout:not([data-section='anatomy']) :is(.lab-left, .lab-right) {
+  width: min(100%, 760px);
+  margin-inline: auto;
+  padding: clamp(16px, 3vw, 30px);
+}
+.lab-section-layout[data-section='anatomy'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(235px, 290px);
+  gap: 16px;
+  align-items: start;
+}
+.lab-section-layout .lab-center { grid-template-rows: auto clamp(350px, 58vh, 650px) auto auto; }
+.lab-section-layout .lab-organ[data-selected] { order: 0; padding: 0; margin: 0; border: 0; }
+.lab-section-layout .lab-result-group { margin-block: 12px; }
+.lab-section-layout .lab-result-group > p { margin-block: 0 12px; color: var(--muted); }
+.lab-section-layout .plasma-chart svg { max-height: 290px; }
+.lab-section-layout .lab-scope { margin-block: 10px 0; }
+.lab-section-layout .scenario-form > .lab-reset { justify-self: start; border-color: transparent; background: transparent; }
+@media (max-width: 830px) {
+  .lab-section-layout[data-section='anatomy'] { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .lab-sections { gap: 3px; padding-inline: 8px; justify-content: space-between; }
+  .insilico-workspace .lab-sections button { padding-inline: 5px; font-size: 12px; }
+}
