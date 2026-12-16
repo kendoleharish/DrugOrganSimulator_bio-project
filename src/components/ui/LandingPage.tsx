@@ -1,12 +1,13 @@
-const workspace = '?view=workspace';
+const workspace = import.meta.env.BASE_URL + '?view=workspace';
 
-export function LandingPage() {
+export function LandingPage({ missing }: { missing: boolean }) {
   return <div className="insilico-home">
     <header className="home-wrap home-nav">
       <a className="home-brand" href={import.meta.env.BASE_URL}>InSilico</a>
       <nav aria-label="Main"><a href="#workflow">Research workflow</a><a className="home-button" href={workspace}>Open simulator</a></nav>
     </header>
     <main>
+      {missing && <p className="home-wrap" role="status">Page unavailable. <a href={import.meta.env.BASE_URL}><u>Return to the homepage</u></a> or open the simulator below.</p>}
       <section className="home-wrap home-hero">
         <div>
           <p className="home-kicker">Virtual pharmacokinetics lab</p>

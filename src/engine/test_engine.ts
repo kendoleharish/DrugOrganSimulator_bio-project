@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { compareRuns } from './comparison';
+import { dispositionParameters } from './allometric_scaling';
 import { normalizeFormula, readSavedCompounds } from './compoundIdentity';
 import { BENCHMARK_DRUGS } from './drugs_dataset';
 import { exposureAuc } from './exposure';
 import { organEvidence, readOrganEvidence, simulationDrug } from './organEvidence';
 import { runPharmacokineticSimulation as simulate } from './pharmacokinetics';
-import { referenceScenario, runHumanScenario } from './scenario';
+import { readScenario, referenceScenario, runHumanScenario } from './scenario';
 import { referenceApplies, sensitivity, validationMetrics } from './validation';
 
 const drug = BENCHMARK_DRUGS[0];
@@ -13,6 +14,17 @@ function close(actual: number, expected: number, tolerance = 1e-8) {
   assert.ok(Math.abs(actual - expected) <= tolerance, actual + ' differs from ' + expected);
 }
 const baseline = simulate(drug, 500);
+const smallVolume = dispositionParameters(drug, 'human', 'smaller_adult');
+close(simulate(drug, 500, 'human', 'smaller_adult', 0, 1, 'iv').cMax, 500 / smallVolume.volume);
+close(dispositionParameters(drug, 'human', 'renal_impaired').renal, drug.baseRenalClearance * 0.25);
+const saved = { schemaVersion: 1, scenario: referenceScenario(drug) };
+const restore = (changes: object) => readScenario({ ...saved, scenario: { ...saved.scenario, ...changes } });
+assert.equal(runHumanScenario(restore({})).cMax, baseline.cMax);
+assert.deepEqual(restore({ conditions: ['diabetes', 'diabetes'] }).conditions, ['diabetes']);
+assert.throws(() => restore({ conditions: ['invalid'] }));
+assert.throws(() => restore({ phenotype: 'invalid' }));
+assert.throws(() => readOrganEvidence({ schemaVersion: 1, id: 'bad', name: 'Invalid',
+  source: 'https://www.fda.gov/', cautions: [{ organ: ['heart'], summary: 'Malformed' }] }));
 assert.equal(normalizeFormula('NOC₈H₉O'), 'C8H9NO2');
 assert.equal(normalizeFormula('NaCl'), 'ClNa');
 assert.throws(() => normalizeFormula('H2O2 something'));

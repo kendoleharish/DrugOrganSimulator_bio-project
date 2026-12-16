@@ -58,5 +58,6 @@ export function readScenario(value: unknown): Scenario {
       selectedConditions.some(condition => typeof condition !== 'string' || !Object.prototype.hasOwnProperty.call(conditions, condition))))
     throw new Error('The file contains an unsupported condition.');
   return { drugId, route: data.route, doseMg, intervalHours, durationHours,
-    phenotype: phenotype as PatientPhenotype | undefined, conditions: selectedConditions as Condition[] | undefined };
+    phenotype: phenotype as PatientPhenotype | undefined,
+    conditions: selectedConditions && [...new Set(selectedConditions as Condition[])] };
 }

@@ -116,7 +116,7 @@ export function readOrganEvidence(value: unknown): OrganEvidence {
     : readSource(file.source, researchHosts, 'Use a DailyMed, FDA, DOI, PubMed, PMC, or ClinicalTrials.gov source URL for the parameters.');
   const cautions: Caution[] = [];
   for (const item of file.cautions) {
-    if (!item || !Object.prototype.hasOwnProperty.call(organGroups, item.organ) || typeof item.summary !== 'string' ||
+    if (!item || typeof item.organ !== 'string' || !Object.prototype.hasOwnProperty.call(organGroups, item.organ) || typeof item.summary !== 'string' ||
         !item.summary.trim() || item.summary.length > 500 || cautions.some(caution => caution.organ === item.organ)) {
       throw new Error('Use one short caution per supported organ.');
     }

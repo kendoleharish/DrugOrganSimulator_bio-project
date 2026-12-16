@@ -1,5 +1,5 @@
 import type { AdministrationRoute, PatientPhenotype, SimulationDrug, SimulationResult, SimulationTimeStep, Species } from './types';
-import { getPhysiologicalParameters } from './allometric_scaling';
+import { dispositionParameters } from './allometric_scaling';
 
 export const SAMPLE_HOURS = 0.1;
 const STEADY_STATE_TOLERANCE = 0.01;
@@ -17,14 +17,9 @@ export function runPharmacokineticSimulation(
   totalDurationHours = 24,
   route: AdministrationRoute = defaultRoute(drug)
 ): SimulationResult {
-  const phys = getPhysiologicalParameters(species, phenotype);
-  const dose = dosageMg * phys.bodyWeightKg / 70;
-  const volumeScale = phenotype === 'smaller_adult' ? 0.75 : phenotype === 'larger_adult' ? 1.25 : 1;
-  const volume = drug.volumeOfDistributionVd * phys.bodyWeightKg * (species === 'human' ? volumeScale : 1);
+  const { bodyWeightKg, volume, hepatic, renal, clearance } = dispositionParameters(drug, species, phenotype);
+  const dose = dosageMg * bodyWeightKg / 70;
   const ka = drug.absorptionRateKa;
-  const hepatic = drug.baseHepaticClearance * phys.hepaticMetabolicFactor;
-  const renal = drug.baseRenalClearance * phys.renalFiltrationFactor;
-  const clearance = hepatic + renal;
   const ke = clearance / volume;
   const availability = route === 'oral' ? (drug.oralBioavailability ?? 1) : 1;
 

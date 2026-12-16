@@ -142,7 +142,11 @@ export function DrugResearch({ onOpenProfile, onExportTemplate, onAddProfile }: 
   return <>
     <button type="button" className="ui-button ui-button-primary" onClick={() => dialog.current?.showModal()}>Research a drug</button>
     <dialog ref={dialog} className="research-dialog compound-research" aria-labelledby="drug-research-title"
-      onClose={() => { if (request.current) { request.current.abort(); request.current = null; } setBusy(false); setCandidate(null); }}>
+      onClose={() => {
+        if (busy) resetLookup();
+        setCandidate(null);
+        setProfileError('');
+      }}>
       <header><h2 id="drug-research-title">Drug evidence</h2><button onClick={() => dialog.current?.close()}>Close</button></header>
       <p>Find a compound in PubChem or save a formula to research later. A molecular formula can match several different compounds.</p>
       <form onSubmit={search}>
@@ -188,7 +192,10 @@ export function DrugResearch({ onOpenProfile, onExportTemplate, onAddProfile }: 
           }}>Use in simulator</button>}
           {onExportTemplate && <button type="button" onClick={() => onExportTemplate(item)}>Get PK template</button>}
           <button type="button" aria-label={'Remove ' + item.name} onClick={() =>
-            updateLibrary(saved.filter((_, position) => position !== index), 'Saved compound removed.')}>Remove</button>
+            {
+              if (item === candidate) setCandidate(null);
+              updateLibrary(saved.filter((_, position) => position !== index), 'Saved compound removed.');
+            }}>Remove</button>
         </li>)}</ul>
       </details>}
       {candidate && onAddProfile && <form id="profile-editor" className="compound-record" key={candidate.cid ?? candidate.formula} onSubmit={event => {

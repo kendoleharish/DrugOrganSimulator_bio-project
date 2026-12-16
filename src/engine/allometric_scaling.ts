@@ -1,4 +1,13 @@
-import type { PatientPhenotype, Species } from './types';
+import type { PatientPhenotype, SimulationDrug, Species } from './types';
+
+export function dispositionParameters(drug: SimulationDrug, species: Species, phenotype: PatientPhenotype) {
+  const phys = getPhysiologicalParameters(species, phenotype);
+  const volumeScale = phenotype === 'smaller_adult' ? 0.75 : phenotype === 'larger_adult' ? 1.25 : 1;
+  const volume = drug.volumeOfDistributionVd * phys.bodyWeightKg * (species === 'human' ? volumeScale : 1);
+  const hepatic = drug.baseHepaticClearance * phys.hepaticMetabolicFactor;
+  const renal = drug.baseRenalClearance * phys.renalFiltrationFactor;
+  return { bodyWeightKg: phys.bodyWeightKg, volume, hepatic, renal, clearance: hepatic + renal };
+}
 
 export function getPhysiologicalParameters(species: Species, phenotype: PatientPhenotype) {
   if (species === 'rodent') {

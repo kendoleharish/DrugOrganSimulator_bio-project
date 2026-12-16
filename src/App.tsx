@@ -135,7 +135,16 @@ export function App() {
   };
   const selectedCaution = signals.find(signal => organGroups[signal.organ].keys.includes(selected ?? ''))?.caution;
   const metric = selected ? anatomyMetric(selected, step) : undefined;
-  const dirty = Object.keys(fields).some(key => fields[key as keyof Fields] !== fieldsOf(active.scenario)[key as keyof Fields]);
+  const displayed = fieldsOf(active.scenario);
+  const dirty = (Object.keys(fields) as (keyof Fields)[]).some(key => {
+    if (key === 'conditions') {
+      const selected = fields.conditions ?? [];
+      const saved = displayed.conditions ?? [];
+      return selected.length !== saved.length || selected.some(item => !saved.includes(item));
+    }
+    if (key === 'phenotype') return (fields.phenotype ?? 'healthy_adult') !== active.result.phenotype;
+    return fields[key] !== displayed[key];
+  });
   const draftDrug: SimulationDrug = catalog.find(drug => drug.id === fields.drugId) ?? BENCHMARK_DRUGS[0];
   const draftEvidence = allEvidence.find(profile => profile.id === draftDrug.id);
 
@@ -167,13 +176,17 @@ export function App() {
   }
   function saveScenario() {
     setError('');
-    const name = scenarioName.trim() || active.result.drug.name + ' · ' + active.scenario.doseMg + ' mg';
+    const base = scenarioName.trim() || active.result.drug.name + ' · ' + active.scenario.doseMg + ' mg · ' + populationProfiles[active.result.phenotype];
+    let name = base;
+    for (let suffix = 2; Object.prototype.hasOwnProperty.call(library, name); suffix++) {
+      name = base + ' (' + suffix + ')';
+    }
     const next = { ...library, [name]: active.scenario };
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
       setLibrary(next);
       setSavedName(name);
-      setFeedback('Saved the displayed run.');
+      setFeedback('Saved as ' + name + '.');
     } catch { setError('Browser storage is unavailable for saving scenarios.'); }
   }
   async function importScenario(file: File) {
@@ -272,6 +285,7 @@ export function App() {
   }
   return (
     <div className="insilico-workspace">
+      {tab === 'simulation' && <a className="workspace-skip" href="#simulation-results">Skip to results</a>}
       <header className="lab-header">
         <a className="lab-brand" href={import.meta.env.BASE_URL} aria-label="InSilico home"><span className="brand-emblem" aria-hidden="true">I</span><div><strong>InSilico</strong><span>Drug Organ Simulator</span></div></a>
         <nav aria-label="Workspace">
@@ -338,7 +352,7 @@ export function App() {
           {feedback && !error && <p className="lab-status" role="status">{feedback}</p>}
           <details className="lab-details"><summary>Saved scenarios</summary>
             <label>Scenario name<input value={scenarioName} maxLength={80} onChange={event => setScenarioName(event.target.value)} /></label>
-            <button type="button" onClick={saveScenario}>Save displayed run</button>
+            <button type="button" disabled={!!labelOnlyId} onClick={saveScenario}>Save displayed run</button>
             <label>Saved runs<select value={savedName} onChange={event => setSavedName(event.target.value)}>
               <option value="">Select a saved run</option>{Object.keys(library).map(name => <option key={name}>{name}</option>)}
             </select></label>
@@ -431,7 +445,7 @@ export function App() {
           </div>
         </section>
 
-        <aside className="lab-right" aria-label="Simulation results">
+        <aside id="simulation-results" tabIndex={-1} className="lab-right" aria-label="Simulation results">
           {labelOnlyId ? <section className="label-review">
             <div className="panel-heading"><h2>{snapshot.name}</h2><span>Selected label cautions</span></div>
             {signals.map(signal => <div key={signal.organ}>
@@ -441,6 +455,11 @@ export function App() {
             {snapshot.source && <a href={snapshot.source} target="_blank" rel="noreferrer">Read source</a>}
           </section> : <>
           <div className="panel-heading"><h2>Results</h2><span>{active.result.drug.name} · {step.timeHours.toFixed(1)} h</span></div>
+          {dirty && <p className="lab-status">Showing the last run. Run the edited scenario to update these results and exports.</p>}
+          {!!active.scenario.conditions?.length && <details className="lab-details">
+            <summary>Condition evidence for this run</summary>
+            <ConditionReview drugId={active.result.drug.id} selected={active.scenario.conditions} />
+          </details>}
           <section className="dose-analysis" aria-label="Dose distribution">
             <strong>Where the dose went</strong>
             {[
@@ -467,7 +486,8 @@ export function App() {
             <div><dt>AUC · 0–{active.scenario.durationHours} h</dt><dd>{exposureAuc(active.result).toFixed(2)} <small>mg·h/L</small></dd></div>
           </dl>
           <PlasmaChart result={active.result} comparison={pinned?.result} timeHours={step.timeHours}
-            label={active.scenario.doseMg + ' mg run'} comparisonLabel={pinned ? pinned.result.drug.name + ' · ' + pinned.scenario.doseMg + ' mg reference' : undefined} />
+            label={active.scenario.doseMg + ' mg · ' + populationProfiles[active.result.phenotype]}
+            comparisonLabel={pinned ? pinned.result.drug.name + ' · ' + pinned.scenario.doseMg + ' mg reference · ' + populationProfiles[pinned.result.phenotype] : undefined} />
           <div className="lab-row">
             <button type="button" onClick={() => setPinned(active)}>Pin for comparison</button>
             {pinned && <button type="button" onClick={() => setPinned(null)}>Clear comparison</button>}

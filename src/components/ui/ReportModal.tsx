@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { SimulationDrug, SimulationResult } from '../../engine/types';
 import { PlasmaChart } from './PlasmaChart';
 import { exposureAuc } from '../../engine/exposure';
+import { referenceApplies } from '../../engine/validation';
+import { dispositionParameters } from '../../engine/allometric_scaling';
 import { ConditionReview } from './ConditionReview';
 import { conditionEvidence, conditions, evidenceLimit, populationProfiles } from '../../engine/population';
 import type { Scenario } from '../../engine/scenario';
@@ -22,6 +24,9 @@ export function ReportModal({ isOpen, onClose, result, drug, scenario, labelEvid
   const [busy, setBusy] = useState(false);
   const last = result.timeline[result.timeline.length - 1];
   const selectedConditions = scenario.conditions ?? [];
+  const reference = referenceApplies(result);
+  const parameters = dispositionParameters(drug, result.species, result.phenotype);
+  const validation = reference ? 'Reference comparison in docs/VALIDATION.md' : 'No validation study is mapped to this specific run.';
   const conditionRecords = selectedConditions.map(condition => {
     const evidence = conditionEvidence(drug.id, condition);
     return { condition, summary: evidence?.[0] ?? 'No condition-specific entry in the curated library.', source: evidence?.[1] };
@@ -33,12 +38,13 @@ export function ReportModal({ isOpen, onClose, result, drug, scenario, labelEvid
       generatedAt: new Date().toISOString(),
       purpose: 'Educational research demonstration',
       scenario,
+      parameters,
       conditionEvidence: conditionRecords,
       labelEvidence: labelEvidence && { source: labelEvidence.source, cautions: labelEvidence.cautions },
       evidenceLimit,
       parameterProvenance: drug.parameterSource || 'docs/MODEL_ASSUMPTIONS.md',
-      validationRecord: drug.parameterSource ? 'Exploratory profile; empirical validation has not been established' : 'docs/VALIDATION.md',
-      sources: drug.parameterSource ? [drug.parameterSource] : [
+      validationRecord: validation,
+      sources: drug.parameterSource ? [drug.parameterSource] : !reference ? [] : [
         'https://www.accessdata.fda.gov/drugsatfda_docs/nda/99/21087_Tamiflu_bior.pdf', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4053016/',
       ],
       assumptions: ['Well-mixed apparent central compartment', 'First-order absorption and elimination', ...(drug.modelNote ? [drug.modelNote] : [])],
@@ -81,11 +87,14 @@ export function ReportModal({ isOpen, onClose, result, drug, scenario, labelEvid
       doc.text('Simulation record', 18, 24);
       doc.setFontSize(10);
       doc.text('INSILICO-3D  |  EDUCATIONAL PHARMACOKINETICS', 18, 33);
-      for (const [index, [label, value]] of rows.entries()) {
-        const y = 48 + 7 * index;
-        doc.text(label, 18, y);
-        doc.text(value, 86, y);
+      let rowY = 43;
+      for (const [label, value] of rows) {
+        const lines = doc.splitTextToSize(value, 104);
+        doc.text(label, 18, rowY);
+        doc.text(lines, 86, rowY);
+        rowY += 6 + (lines.length - 1) * 4.5;
       }
+      if (rowY > 119) doc.addPage();
       const x = 27, y = 207, width = 153, height = 75;
       const maximum = result.cMax || 1;
       const chartX = (time: number) => x + width * time / result.totalDurationHours;
@@ -94,8 +103,8 @@ export function ReportModal({ isOpen, onClose, result, drug, scenario, labelEvid
       doc.line(x, y, x + width, y);
       doc.line(x, y, x, y - height);
       for (let i = 0; i <= 4; i += 1) {
-        doc.text((maximum * i / 4).toFixed(1), x - 3, chartY(maximum * i / 4) + 1, { align: 'right' });
-        doc.text((result.totalDurationHours * i / 4).toFixed(0), chartX(result.totalDurationHours * i / 4), y + 5, { align: 'center' });
+        doc.text(String(Number((maximum * i / 4).toPrecision(3))), x - 3, chartY(maximum * i / 4) + 1, { align: 'right' });
+        doc.text(String(Number((result.totalDurationHours * i / 4).toPrecision(4))), chartX(result.totalDurationHours * i / 4), y + 5, { align: 'center' });
       }
       doc.setDrawColor(25, 122, 117);
       doc.setLineWidth(0.45);
@@ -109,13 +118,27 @@ export function ReportModal({ isOpen, onClose, result, drug, scenario, labelEvid
       doc.text(doc.splitTextToSize('Scope: first-order, well-mixed parent-drug model. Clearance is modeled as an elimination process linked to the liver and kidneys. The simulation does not estimate local tissue concentrations or clinical outcomes.', 168), 18, 240);
       doc.setFontSize(9);
       doc.text('Parameter provenance and equations: docs/MODEL_ASSUMPTIONS.md and docs/REFERENCES.md.', 18, 270);
-      doc.text(drug.parameterSource ? 'Exploratory human profile. Empirical validation has not been established.'
-        : 'Validation method and model-to-study discrepancies: docs/VALIDATION.md.', 18, 276);
+      doc.text(validation, 18, 276);
+      function writeParagraphs(paragraphs: string[]) {
+        let top = 40;
+        for (const paragraph of paragraphs) {
+          for (const line of doc.splitTextToSize(paragraph, 172)) {
+            if (top > 277) {
+              doc.addPage();
+              top = 22;
+            }
+            doc.text(line, 18, top);
+            top += 5;
+          }
+          top += 4;
+        }
+      }
       doc.addPage();
       doc.setFontSize(18);
       doc.text('Methods and provenance', 18, 24);
       doc.setFontSize(10);
       const methods = [
+        `Run volume: ${parameters.volume.toPrecision(5)} L. Run clearance: ${parameters.clearance.toPrecision(5)} L/h.`,
         'Model version: first-order-pk-v1. Purpose: educational research demonstration.',
         'G and A are depot and central amounts (mg). C = A/V (mg/L).',
         'dG/dt = -ka*G; dA/dt = F*ka*G - (CLh+CLr)*C.',
@@ -125,7 +148,7 @@ export function ReportModal({ isOpen, onClose, result, drug, scenario, labelEvid
         'Mouse input uses equal mg/kg; volume scales with mass; clearance scales with mass^0.75.',
         'Lower-clearance and distribution-volume scenarios use illustrative fixed multipliers. The source profile is included in scenario JSON.',
         ...(drug.parameterSource ? [`Parameter source: ${drug.parameterSource}`, ...(drug.modelNote ? [drug.modelNote] : []),
-          'Empirical validation has not been established for this profile.'] : [
+          validation] : !reference ? [validation] : [
         'Validation context: three approximate human 500 mg oral paracetamol observations, RMSE 0.116 mg/L.',
         'Predicted peak 3.45 mg/L versus published 7.16 mg/L. Other profiles and mouse scaling lack empirical validation.',
         'FDA source: https://www.accessdata.fda.gov/drugsatfda_docs/nda/99/21087_Tamiflu_bior.pdf',
@@ -134,17 +157,11 @@ export function ReportModal({ isOpen, onClose, result, drug, scenario, labelEvid
         'Full parameter register, assumptions, and references are included in the project docs folder.',
         ]),
       ];
-      let methodsY = 40;
-      for (const paragraph of methods) {
-        const lines = doc.splitTextToSize(paragraph, 172);
-        doc.text(lines, 18, methodsY);
-        methodsY += lines.length * 5 + 5;
-      }
+      writeParagraphs(methods);
       doc.addPage();
       doc.setFontSize(18);
       doc.text('Condition-specific evidence', 18, 24);
       doc.setFontSize(10);
-      let evidenceY = 38;
       const paragraphs = [
         'Condition selections provide reference context. Physiological sensitivity assumptions and medication-label warnings are evaluated separately.',
         ...(conditionRecords.length ? conditionRecords.flatMap(record => [
@@ -152,22 +169,13 @@ export function ReportModal({ isOpen, onClose, result, drug, scenario, labelEvid
         ]) : ['No conditions selected for this hypothetical case.']),
         evidenceLimit,
       ];
-      for (const paragraph of paragraphs) {
-        const lines = doc.splitTextToSize(paragraph, 172);
-        doc.text(lines, 18, evidenceY);
-        evidenceY += lines.length * 5 + 5;
-      }
+      writeParagraphs(paragraphs);
       if (labelEvidence?.cautions.length) {
         doc.addPage();
         doc.setFontSize(18);
         doc.text('Published organ cautions', 18, 24);
         doc.setFontSize(10);
-        let labelY = 38;
-        for (const text of [...labelEvidence.cautions.map(caution => caution.summary), labelEvidence.source]) {
-          const lines = doc.splitTextToSize(text, 172);
-          doc.text(lines, 18, labelY);
-          labelY += lines.length * 5 + 5;
-        }
+        writeParagraphs([...labelEvidence.cautions.map(caution => caution.organ + ' - ' + caution.summary), labelEvidence.source]);
       }
       doc.save('insilico-3d-simulation.pdf');
       setStatus('PDF exported.');
@@ -186,7 +194,8 @@ export function ReportModal({ isOpen, onClose, result, drug, scenario, labelEvid
     <PlasmaChart result={result} />
     <table><tbody>{rows.map(([label, value]) => <tr key={label}><th>{label}</th><td>{value}</td></tr>)}</tbody></table>
     <ConditionReview drugId={drug.id} selected={selectedConditions} />
-    {labelEvidence && <section className="condition-review"><h3>Published organ cautions</h3>
+    <p>{validation}</p>
+    {!!labelEvidence?.cautions.length && <section className="condition-review"><h3>Published organ cautions</h3>
       <ul>{labelEvidence.cautions.map(caution => <li key={caution.organ}>{caution.summary}</li>)}</ul>
       <a href={labelEvidence.source} target="_blank" rel="noreferrer">Read source</a>
     </section>}

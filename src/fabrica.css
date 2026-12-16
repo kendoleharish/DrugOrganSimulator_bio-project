@@ -67,6 +67,8 @@
   color-scheme: light;
 }
 .insilico-workspace [hidden] { display: none !important; }
+.workspace-skip { position: absolute; left: 12px; top: 10px; z-index: 20; background: var(--panel); padding: 12px; }
+.workspace-skip:not(:focus) { clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; padding: 0; }
 .insilico-workspace button {
   border: 1px solid var(--line);
   background: var(--panel);
@@ -118,7 +120,14 @@
 .panel-heading h2, .lab-organ h2 { margin: 0; font: 500 26px/1.12 Georgia, serif; }
 .panel-heading span, .lab-stage-heading p, .lab-scope, .lab-organ p, .scenario-form small { color: var(--muted); }
 .scenario-form { display: grid; gap: 10px; }
-.scenario-form input, .scenario-form select, .lab-details input:not([type='checkbox']), .lab-details select, .lab-organ select { width: 100%; min-width: 0; }
+.scenario-form input:not([type='checkbox']), .scenario-form select, .lab-details input:not([type='checkbox']), .lab-details select, .lab-organ select { width: 100%; min-width: 0; }
+.condition-fields, .scenario-form > *, .lab-details, .lab-stage-heading > * { min-width: 0; }
+.condition-fields input[type='checkbox'] { width: 18px; height: 18px; flex-shrink: 0; }
+.lab-stage-heading, .lab-organ-signals, .lab-left, .atlas-simulation-bar, .research-dialog { overflow-wrap: anywhere; }
+.insilico-workspace .research-dialog th { color: var(--ink); }
+.insilico-workspace .research-dialog table { table-layout: fixed; }
+.insilico-workspace .research-dialog a { text-decoration: underline; }
+.insilico-workspace button:disabled { cursor: not-allowed; opacity: .65; }
 .insilico-workspace label { display: grid; gap: 3px; color: var(--muted); font-weight: 550; }
 .insilico-workspace input:not([type='range']):not([type='checkbox']), .insilico-workspace select {
   min-height: 38px; background: #fffaf3; color: var(--ink); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px;
@@ -220,6 +229,11 @@
   .lab-right { grid-column: 1 / -1; border-top: 1px solid var(--line); border-left: 0; }
 }
 @media (max-width: 540px) {
+  .insilico-workspace .condition-fields label { min-height: 44px; }
+  .insilico-workspace .research-dialog { padding: 14px; }
+  .insilico-workspace .research-dialog :is(th, td) { padding: 8px 4px; }
+  .atlas-simulation-bar label { flex-wrap: wrap; }
+  .home-nav .home-button { padding-inline: 10px; }
   .insilico-workspace .lab-grid input:not([type='checkbox']), .insilico-workspace summary { min-height: 44px; }
   .lab-viewport button.organ-pin {
     box-sizing: border-box; min-height: 44px; width: 44px; min-width: 44px;

@@ -1631,7 +1631,7 @@
         <div class="notes-editor">
           <div style="display:flex;justify-content:space-between;align-items:baseline;">
             <h2 id="notes-active-title" style="font-family:var(--font-serif);font-size:24px;">Heart Notes</h2>
-            <span id="notes-saved-status" style="font-size:12px;color:var(--accent-sage);">Saved</span>
+            <span id="notes-saved-status" role="status" style="font-size:12px;">Session notes</span>
           </div>
           <textarea id="notes-textarea" class="notes-textarea" placeholder="Write anatomical observations, clinical correlations, or pin reminders for this organ..."></textarea>
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
@@ -2124,6 +2124,11 @@
           }
           renderDrugSignals();
           if (previousMarkers !== specimenMarkerKey(drugSnapshot)) renderSpecimenIndex();
+          return;
+        }
+        if (event.data?.type === 'insilico-atlas-save-result') {
+          document.getElementById('notes-saved-status').textContent = event.data.saved
+            ? 'Saved in this browser' : 'Save failed. Copy your notes before leaving.';
           return;
         }
         if (event.data?.type !== 'insilico-atlas-state') return;
@@ -4708,7 +4713,7 @@
       document.getElementById('notes-textarea').addEventListener('input', e => {
         state.notes[state.notesOrganId] = e.target.value;
         savePersisted();
-        document.getElementById('notes-saved-status').textContent = 'Saved';
+        document.getElementById('notes-saved-status').textContent = window.parent === window ? 'Session only' : 'Saving…';
       });
       document.getElementById('open-in-atlas-btn').addEventListener('click', () => {
         const idx = ORGANS.findIndex(o => o.id === state.notesOrganId);
