@@ -31,6 +31,10 @@ The oral depot and apparent central distribution volume describe systemic pharma
 
 ## Research tools
 
+Choose a supported route and a positive virtual input. **Inject virtual dose** or **Give virtual oral dose** starts playback. **Run simulation** opens a paused run and supports zero-dose controls. The live mass breakdown shows the amount remaining in each compartment and cumulative clearance. Click the liver or kidney row to inspect the corresponding structure.
+
+To model a new compound from the interface, open **Research a drug**, save a matching identity or a working formula, and select **Saved compounds → Use in simulator**. For a new profile, supply the published human parameters and source in the form. The app stores these profiles in this browser.
+
 Teal organ markers display the current modeled compartment or cumulative elimination value. Amber exclamation marks flag selected published cautions independently of the dose and timeline. Select a marker to inspect its source. The Fabrica tab shows the same organ annotations, and its timeline controls the active simulation time. Oral and IV bolus scenarios share the same evidence but have different disposition paths.
 
 The **Drug caution library** includes 13 built-in references. The simulator has six built-in profiles, including exploratory references for [metformin](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=5f2023d2-05ae-489d-9e18-fb75057496bc) and [amikacin](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=840ba25a-d60c-4f0d-a084-71b0c68237df). Select **Model assumptions** for the approximations applied to their label parameters. Use **Get template** to add a sourced label mapping. The accepted organ IDs are `heart`, `brain`, `lungs`, `liver`, `kidney`, `eye`, `intestine`, `pancreas`, and `stomach`.

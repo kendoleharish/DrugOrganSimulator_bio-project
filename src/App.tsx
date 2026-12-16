@@ -179,10 +179,8 @@ export function App() {
       setError(cause instanceof Error ? cause.message : 'The scenario file could not be opened.');
     } finally { if (importInput.current) importInput.current.value = ''; }
   }
-  async function importEvidence(file: File) {
-    try {
-      if (file.size > 100_000) throw new Error('Choose a caution profile smaller than 100 KB.');
-      const profile = readOrganEvidence(JSON.parse(await file.text()));
+  function addProfile(value: unknown) {
+      const profile = readOrganEvidence(value);
       if (organEvidence.some(entry => entry.id === profile.id) ||
           evidenceLibrary.some(entry => entry.id === profile.id && entry.pk)) {
         throw new Error('Use a new ID for a new or revised simulation profile.');
@@ -192,6 +190,7 @@ export function App() {
       const next = [...evidenceLibrary.filter(entry => entry.id !== profile.id), profile];
       localStorage.setItem(evidenceKey, JSON.stringify(next));
       setEvidenceLibrary(next);
+      setPlaying(false);
       if (drug) {
         setFields(fieldsOf(referenceScenario(drug)));
         setLabelOnlyId('');
@@ -200,6 +199,11 @@ export function App() {
         setLabelOnlyId(profile.id);
         setEvidenceStatus('Caution profile saved in this browser.');
       }
+  }
+  async function importEvidence(file: File) {
+    try {
+      if (file.size > 100_000) throw new Error('Choose a caution profile smaller than 100 KB.');
+      addProfile(JSON.parse(await file.text()));
     } catch (cause) {
       setEvidenceStatus(cause instanceof Error ? cause.message : 'Unable to import the profile.');
     } finally {
@@ -224,10 +228,12 @@ export function App() {
   function camera(id: string) {
     setView(previous => ({ id, trigger: (previous?.trigger ?? 0) + 1 }));
   }
-  function openProfile(cid: number) {
-    const profile = allEvidence.find(entry => entry.cid === cid);
+  function openProfile(cid: number, requireSimulation = false) {
+    const profile = allEvidence.find(entry => entry.id === 'pubchem-' + cid) ?? allEvidence.find(entry => entry.cid === cid);
     if (!profile) return false;
     const drug = catalog.find(entry => entry.id === profile.id);
+    if (!drug && requireSimulation) return false;
+    setPlaying(false);
     if (drug) {
       setLabelOnlyId('');
       setFields(fieldsOf(referenceScenario(drug)));
@@ -240,6 +246,24 @@ export function App() {
     setTab('simulation');
     return true;
   }
+  function togglePlayback() {
+    if (!playing && stepIndex === active.result.timeline.length - 1) setStepIndex(0);
+    setPlaying(!playing);
+  }
+  function administer() {
+    const scenario = valuesOf(fields);
+    if (!scenario.doseMg) {
+      setError('Enter a positive virtual dose to start playback. Run simulation supports zero-dose controls.');
+      return;
+    }
+    if (!run(scenario, scenario.route === 'iv' ? 'Virtual IV dose entered the central compartment.' : 'Virtual oral dose entered the digestive compartment.')) return;
+    setOverlay(true);
+    setSelected(null);
+    setIsolated(null);
+    camera('full');
+    setPlaying(true);
+    document.getElementById('lab-title')?.scrollIntoView({ block: 'start' });
+  }
   return (
     <div className="insilico-workspace">
       <header className="lab-header">
@@ -248,13 +272,19 @@ export function App() {
           <button type="button" aria-current={tab === 'simulation' ? 'page' : undefined} onClick={() => setTab('simulation')}>Simulation</button>
           <button type="button" aria-current={tab === 'atlas' ? 'page' : undefined} onClick={() => { setAtlasOpened(true); setTab('atlas'); setPlaying(false); }}>Fabrica Atlas</button>
         </nav>
-        <div className="lab-actions"><DrugResearch onOpenProfile={openProfile} onExportTemplate={exportProfileTemplate} /><ResearchMethods /><button type="button" onClick={() => setReport(true)}>Export report</button></div>
+        <div className="lab-actions"><DrugResearch onOpenProfile={openProfile} onExportTemplate={exportProfileTemplate}
+          onAddProfile={value => { addProfile(value); setTab('simulation'); setFeedback('Profile ready. Enter a virtual dose to start.'); setError(''); }} />
+          <ResearchMethods /><button type="button" onClick={() => setReport(true)}>Export report</button></div>
       </header>
 
       <main className="lab-grid" hidden={tab !== 'simulation'}>
         <aside className="lab-left" aria-label="Scenario controls">
           <div className="panel-heading"><h2>Scenario</h2><span>Human reference</span></div>
-          <form onSubmit={event => { event.preventDefault(); run(valuesOf(fields)); }} className="scenario-form">
+          <form id="dose-form" onSubmit={event => {
+            event.preventDefault();
+            if ((event.nativeEvent as SubmitEvent).submitter?.id === 'administer') administer();
+            else run(valuesOf(fields));
+          }} className="scenario-form">
             <label>Compound<select aria-label="Compound" value={fields.drugId} onChange={event => {
               const drug = catalog.find(candidate => candidate.id === event.target.value);
               if (drug) setFields(fieldsOf(referenceScenario(drug)));
@@ -275,13 +305,14 @@ export function App() {
               <label>Window (h)<input type="number" min="0.1" max="168" step="any" required value={fields.durationHours} onChange={event => setFields({ ...fields, durationHours: event.target.value })} /></label>
             </div>
             <small>Use 0 for a single administration.</small>
-            <button type="submit" className="lab-primary">Run simulation</button>
+            <button type="submit" id="administer" className="lab-primary">{fields.route === 'iv' ? 'Inject virtual dose' : 'Give virtual oral dose'}</button>
+            <button type="submit">Run simulation</button>
             <button type="button" onClick={() => run(referenceScenario(), 'Reference scenario restored.')}>Reset reference case</button>
           </form>
-          {!dirty && !error && !feedback && <p className="lab-status">Change the virtual dose and run it, then move the timeline or select an organ to explore the results.</p>}
+          {!dirty && !error && !feedback && <p className="lab-status">Give a virtual dose to start playback, or run a paused simulation for comparison.</p>}
           {dirty && <p className="lab-status">Inputs changed. Results still show the last run.</p>}
           {error && <p className="lab-status lab-error" role="alert">{error}</p>}
-          {feedback && <p className="lab-status" role="status">{feedback}</p>}
+          {feedback && !error && <p className="lab-status" role="status">{feedback}</p>}
           <details className="lab-details"><summary>Saved scenarios</summary>
             <label>Scenario name<input value={scenarioName} maxLength={80} onChange={event => setScenarioName(event.target.value)} /></label>
             <button type="button" onClick={saveScenario}>Save displayed run</button>
@@ -338,6 +369,11 @@ export function App() {
             </div>
           </div>
           <div className="lab-viewport">
+            {!labelOnlyId && <div className="dose-readout">
+              <strong>{step.timeHours.toFixed(1)} h · {step.plasmaConcentrationMgL.toFixed(2)} mg/L plasma</strong>
+              <span>{step.administeredMg.toLocaleString()} mg administered</span>
+              <button type="button" onClick={togglePlayback}>{playing ? 'Pause playback' : stepIndex === active.result.timeline.length - 1 ? 'Replay dose' : 'Start playback'}</button>
+            </div>}
             <React.Suspense fallback={<p className="scene-loading">Preparing the anatomy viewer…</p>}>
               <Scene currentStep={step} sex={sex} dissectionDepth={depth} systemVisibility={layers}
                 selectedKey={selected} hoveredKey={hovered} isolatedKey={isolated} viewPreset={view} focusTrigger={focus}
@@ -358,10 +394,7 @@ export function App() {
             <small>{labelOnlyId ? 'The chart and timeline retain the last simulated compound.' : 'Caution markers come from published sources and stay independent of dose and time.'}</small>
           </section>
           <div className="lab-timeline">
-            <div><button type="button" onClick={() => {
-              if (!playing && stepIndex === active.result.timeline.length - 1) setStepIndex(0);
-              setPlaying(!playing);
-            }}>{playing ? 'Pause' : 'Play'}</button>
+            <div><button type="button" onClick={togglePlayback}>{playing ? 'Pause' : 'Play'}</button>
             <button type="button" onClick={() => { setPlaying(false); setStepIndex(0); }}>Reset time</button>
             <output>{step.timeHours.toFixed(1)} / {active.result.totalDurationHours} h</output></div>
             <input aria-label="Simulation time" type="range" min="0" max={active.result.timeline.length - 1} value={stepIndex}
@@ -374,7 +407,26 @@ export function App() {
         </section>
 
         <aside className="lab-right" aria-label="Simulation results">
-          <div className="panel-heading"><h2>Results</h2><span>Systemic pharmacokinetics</span></div>
+          <div className="panel-heading"><h2>Results</h2><span>{active.result.drug.name} · {step.timeHours.toFixed(1)} h</span></div>
+          <section className="dose-analysis" aria-label="Dose distribution">
+            <strong>Where the dose went</strong>
+            {[
+              { label: 'Digestive compartment', amount: step.gutAmountMg, key: 'stomach' },
+              { label: 'Central compartment', amount: step.centralAmountMg },
+              { label: 'Cleared by liver', amount: step.hepaticEliminatedMg, key: 'liver' },
+              { label: 'Cleared by kidneys', amount: step.renalEliminatedMg, key: 'kidney_r' },
+              { label: 'Presystemic loss', amount: step.presystemicLossMg },
+            ].map(({ label, amount, key }) => {
+              if (active.result.route === 'iv' && (key === 'stomach' || label === 'Presystemic loss')) return null;
+              const share = step.administeredMg ? amount / step.administeredMg : 0;
+              return <div key={label}>
+                {key && !labelOnlyId ? <button type="button" onClick={() => select(key)}>{label}</button> : <span>{label}</span>}
+                <span>{amount.toFixed(2)} mg</span>
+                <progress aria-label={label} value={share} max={1} />
+              </div>;
+            })}
+            <small>Bars show the share of all doses given so far. Clearance totals accumulate over time.</small>
+          </section>
           <dl className="lab-metrics">
             <div><dt>Plasma now</dt><dd>{step.plasmaConcentrationMgL.toFixed(2)} <small>mg/L</small></dd></div>
             <div><dt>Peak plasma</dt><dd>{active.result.cMax.toFixed(2)} <small>mg/L</small></dd></div>

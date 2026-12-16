@@ -32,8 +32,9 @@ function loadSaved() {
   catch { return []; }
 }
 
-export function DrugResearch({ onOpenProfile, onExportTemplate }: {
-  onOpenProfile?: (cid: number) => boolean;
+export function DrugResearch({ onOpenProfile, onExportTemplate, onAddProfile }: {
+  onAddProfile?: (value: unknown) => void;
+  onOpenProfile?: (cid: number, requireSimulation?: boolean) => boolean;
   onExportTemplate?: (identity: SavedCompound) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -48,6 +49,9 @@ export function DrugResearch({ onOpenProfile, onExportTemplate }: {
   const [modelError, setModelError] = useState('');
   const [saved, setSaved] = useState(loadSaved);
   const [localName, setLocalName] = useState('');
+  const [candidate, setCandidate] = useState<SavedCompound | null>(null);
+  const [route, setRoute] = useState('iv');
+  const [profileError, setProfileError] = useState('');
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
     const controller = new AbortController();
@@ -138,7 +142,7 @@ export function DrugResearch({ onOpenProfile, onExportTemplate }: {
   return <>
     <button type="button" className="ui-button ui-button-primary" onClick={() => dialog.current?.showModal()}>Research a drug</button>
     <dialog ref={dialog} className="research-dialog compound-research" aria-labelledby="drug-research-title"
-      onClose={() => { if (request.current) { request.current.abort(); request.current = null; } setBusy(false); }}>
+      onClose={() => { if (request.current) { request.current.abort(); request.current = null; } setBusy(false); setCandidate(null); }}>
       <header><h2 id="drug-research-title">Drug evidence</h2><button onClick={() => dialog.current?.close()}>Close</button></header>
       <p>Find a compound in PubChem or save a formula to research later. A molecular formula can match several different compounds.</p>
       <form onSubmit={search}>
@@ -176,11 +180,49 @@ export function DrugResearch({ onOpenProfile, onExportTemplate }: {
         <summary>Saved compounds ({saved.length})</summary>
         <ul className="compound-library">{saved.map((item, index) => <li key={item.cid ?? item.formula}>
           <span><strong>{item.name}</strong> · {item.formula} · {item.cid ? 'PubChem CID ' + item.cid : 'Unverified'}</span>
+          {onAddProfile && <button type="button" onClick={() => {
+            if (item.cid && onOpenProfile?.(item.cid, true)) { dialog.current?.close(); return; }
+            setCandidate(item);
+            setProfileError('');
+            requestAnimationFrame(() => document.getElementById('profile-editor')?.scrollIntoView({ block: 'nearest' }));
+          }}>Use in simulator</button>}
           {onExportTemplate && <button type="button" onClick={() => onExportTemplate(item)}>Get PK template</button>}
           <button type="button" aria-label={'Remove ' + item.name} onClick={() =>
             updateLibrary(saved.filter((_, position) => position !== index), 'Saved compound removed.')}>Remove</button>
         </li>)}</ul>
       </details>}
+      {candidate && onAddProfile && <form id="profile-editor" className="compound-record" key={candidate.cid ?? candidate.formula} onSubmit={event => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        try {
+          onAddProfile({
+            schemaVersion: 1, id: candidate.cid ? 'pubchem-' + candidate.cid : 'study-' + crypto.randomUUID(),
+            name: candidate.name, formula: candidate.formula, source: data.get('source'), cautions: [],
+            pk: {
+              supportedRoutes: [route], volumeOfDistributionVd: Number(data.get('volume')),
+              baseHepaticClearance: Number(data.get('hepatic')), baseRenalClearance: Number(data.get('renal')),
+              absorptionRateKa: Number(data.get('ka')), oralBioavailability: Number(data.get('availability')),
+            },
+          });
+          dialog.current?.close();
+        } catch (error) { setProfileError(error instanceof Error ? error.message : 'Unable to add profile.'); }
+      }}>
+        <h3>{candidate.name} · {candidate.formula}</h3>
+        <p>Enter published human parameters for this compound and formulation. The formula alone cannot establish drug clearance or organ effects.</p>
+        <label>Parameter source URL<input required type="url" name="source" placeholder="DailyMed, FDA, DOI, PubMed, PMC or ClinicalTrials.gov" /></label>
+        <label>Model route<select value={route} onChange={event => setRoute(event.target.value)}>
+          <option value="iv">Virtual IV bolus</option><option value="oral">Oral</option>
+        </select></label>
+        <label>Distribution volume (L/kg)<input required name="volume" type="number" min="0" step="any" /></label>
+        <label>Hepatic clearance (L/h)<input required name="hepatic" type="number" min="0" step="any" /></label>
+        <label>Renal clearance (L/h)<input required name="renal" type="number" min="0" step="any" /></label>
+        {route === 'oral' && <>
+          <label>Absorption rate (1/h)<input required name="ka" type="number" min="0" step="any" /></label>
+          <label>Bioavailability fraction<input required name="availability" type="number" min="0" max="1" step="any" /></label>
+        </>}
+        {profileError && <p role="alert">{profileError}</p>}
+        <button className="lab-primary">Add to simulator</button>
+      </form>}
       {selected !== null && <p>Organ simulation requires measured or documented pharmacokinetic parameters. Import a completed template under Drug caution library.</p>}
       {modelError && <p role="alert">{modelError}</p>}
       {selected !== null && model && records.filter(record => record.CID === selected).map(record => {
