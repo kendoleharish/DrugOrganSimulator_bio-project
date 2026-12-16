@@ -1,6 +1,7 @@
 import { BENCHMARK_DRUGS } from './drugs_dataset';
 import { defaultRoute, runPharmacokineticSimulation } from './pharmacokinetics';
-import type { AdministrationRoute, SimulationDrug, SimulationResult } from './types';
+import type { AdministrationRoute, PatientPhenotype, SimulationDrug, SimulationResult } from './types';
+import { conditions, populationProfiles, type Condition } from './population';
 
 export interface Scenario {
   drugId: string;
@@ -8,6 +9,8 @@ export interface Scenario {
   doseMg: number;
   intervalHours: number;
   durationHours: number;
+  phenotype?: PatientPhenotype;
+  conditions?: Condition[];
 }
 
 export function referenceScenario(drug: SimulationDrug = BENCHMARK_DRUGS[0]): Scenario {
@@ -23,7 +26,7 @@ export function runHumanScenario(scenario: Scenario, catalog: readonly Simulatio
   if (!Number.isFinite(scenario.intervalHours) || scenario.intervalHours < 0 ||
       (scenario.intervalHours > 0 && scenario.intervalHours < 0.1))
     throw new Error('Enter 0 for a single administration or an interval of at least 0.1 hours.');
-  const result = runPharmacokineticSimulation(drug, scenario.doseMg, 'human', 'healthy_adult',
+  const result = runPharmacokineticSimulation(drug, scenario.doseMg, 'human', scenario.phenotype ?? 'healthy_adult',
     scenario.intervalHours, scenario.durationHours, scenario.route);
   if (!Number.isFinite(result.aucMgHoursPerL) ||
       !result.timeline.every(step => Object.values(step).every(value => value === undefined || Number.isFinite(value))))
@@ -47,5 +50,13 @@ export function readScenario(value: unknown): Scenario {
       typeof intervalHours !== 'number' || (data.route !== 'oral' && data.route !== 'iv')) {
     throw new Error('The scenario file is missing a compound, route, or numeric input.');
   }
-  return { drugId, route: data.route, doseMg, intervalHours, durationHours };
+  const phenotype = data.phenotype;
+  const selectedConditions = data.conditions;
+  if (phenotype !== undefined && (typeof phenotype !== 'string' || !Object.prototype.hasOwnProperty.call(populationProfiles, phenotype)))
+    throw new Error('The file contains an unsupported physiology profile.');
+  if (selectedConditions !== undefined && (!Array.isArray(selectedConditions) ||
+      selectedConditions.some(condition => typeof condition !== 'string' || !Object.prototype.hasOwnProperty.call(conditions, condition))))
+    throw new Error('The file contains an unsupported condition.');
+  return { drugId, route: data.route, doseMg, intervalHours, durationHours,
+    phenotype: phenotype as PatientPhenotype | undefined, conditions: selectedConditions as Condition[] | undefined };
 }

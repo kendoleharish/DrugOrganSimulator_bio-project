@@ -1,0 +1,32 @@
+const workspace = '?view=workspace';
+
+export function LandingPage() {
+  return <div className="insilico-home">
+    <header className="home-wrap home-nav">
+      <a className="home-brand" href={import.meta.env.BASE_URL}>InSilico</a>
+      <nav aria-label="Main"><a href="#workflow">Research workflow</a><a className="home-button" href={workspace}>Open simulator</a></nav>
+    </header>
+    <main>
+      <section className="home-wrap home-hero">
+        <div>
+          <p className="home-kicker">Virtual pharmacokinetics lab</p>
+          <h1>Explore how drugs move through the body.</h1>
+          <p>Give a virtual dose, follow its path through the body, and compare how different physiology assumptions change the result.</p>
+          <a className="home-button" href={workspace}>Start a simulation <span aria-hidden="true">↗</span></a>
+        </div>
+        <figure><img src={import.meta.env.BASE_URL + 'simulator-preview.png'} alt="InSilico workspace showing the 3D anatomy model and plasma concentration chart" width={1440} height={900} /></figure>
+      </section>
+      <section id="workflow" className="home-workflow">
+        <div className="home-wrap">
+          <h2>From a virtual dose to a research record</h2>
+          <ol>
+            <li><h3>Set up a case</h3><p>Choose a compound, route, dose schedule, and physiology profile. Add hypothetical health conditions to look up sourced cautions.</p></li>
+            <li><h3>Compare the response</h3><p>Pin the reference run, change a profile, and compare plasma exposure and elimination over the same time window. Inspect organs in 3D or open Fabrica Atlas.</p></li>
+            <li><h3>Export the evidence</h3><p>Save a research record with the run parameters, model output, and available condition-specific sources.</p></li>
+          </ol>
+          <p className="home-scope">For research education. Model outputs describe simulated exposure and elimination. Use current labels and clinical advice for medication decisions.</p>
+        </div>
+      </section>
+    </main>
+  </div>;
+}

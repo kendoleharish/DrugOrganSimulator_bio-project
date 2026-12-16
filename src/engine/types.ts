@@ -7,7 +7,7 @@ export type AdministrationRoute = 'oral' | 'iv';
 
 export type Species = 'human' | 'rodent';
 
-export type PatientPhenotype = 'healthy_adult' | 'poor_cyp_metabolizer' | 'renal_impaired' | 'elderly';
+export type PatientPhenotype = 'healthy_adult' | 'poor_cyp_metabolizer' | 'renal_impaired' | 'elderly' | 'smaller_adult' | 'larger_adult';
 
 export interface MolecularProperties {
   name: string;

@@ -1,25 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SimulationDrug, SimulationResult } from '../../engine/types';
 import { PlasmaChart } from './PlasmaChart';
+import { exposureAuc } from '../../engine/exposure';
+import { ConditionReview } from './ConditionReview';
+import { conditionEvidence, conditions, evidenceLimit, populationProfiles } from '../../engine/population';
+import type { Scenario } from '../../engine/scenario';
+import type { OrganEvidence } from '../../engine/organEvidence';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   result: SimulationResult;
   drug: SimulationDrug;
+  scenario: Scenario;
+  labelEvidence?: OrganEvidence;
 }
 
-export function ReportModal({ isOpen, onClose, result, drug }: Props) {
+export function ReportModal({ isOpen, onClose, result, drug, scenario, labelEvidence }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const last = result.timeline[result.timeline.length - 1];
+  const selectedConditions = scenario.conditions ?? [];
+  const conditionRecords = selectedConditions.map(condition => {
+    const evidence = conditionEvidence(drug.id, condition);
+    return { condition, summary: evidence?.[0] ?? 'No condition-specific entry in the curated library.', source: evidence?.[1] };
+  });
   function exportScenario() {
     const record = {
       schemaVersion: 1,
       modelVersion: 'first-order-pk-v1',
       generatedAt: new Date().toISOString(),
       purpose: 'Educational research demonstration',
+      scenario,
+      conditionEvidence: conditionRecords,
+      labelEvidence: labelEvidence && { source: labelEvidence.source, cautions: labelEvidence.cautions },
+      evidenceLimit,
       parameterProvenance: drug.parameterSource || 'docs/MODEL_ASSUMPTIONS.md',
       validationRecord: drug.parameterSource ? 'Exploratory profile; empirical validation has not been established' : 'docs/VALIDATION.md',
       sources: drug.parameterSource ? [drug.parameterSource] : [
@@ -38,11 +54,12 @@ export function ReportModal({ isOpen, onClose, result, drug }: Props) {
   }
   const rows = [
     ['Substance', drug.name],
-    ['Scenario', result.species === 'human' ? result.phenotype.replace(/_/g, ' ') : 'Exploratory mouse scaling'],
+    ['Physiology profile', result.species === 'human' ? populationProfiles[result.phenotype] : 'Exploratory mouse scaling'],
     ['Administration', result.route === 'oral' ? 'Oral depot' : 'Instantaneous IV bolus'],
     ['Model dose', result.administeredDoseMg.toPrecision(4) + ' mg per administration'],
     ['Schedule', result.doseCount + ' dose(s)' + (result.dosingIntervalHours ? ', every ' + result.dosingIntervalHours + ' h' : '') + ' over ' + result.totalDurationHours + ' h'],
     ['Peak plasma concentration', result.cMax.toFixed(2) + ' mg/L at ' + result.tMax.toFixed(1) + ' h'],
+    ['Exposure (AUC)', exposureAuc(result).toFixed(2) + ' mg h/L'],
     ['Periodic steady state', result.steadyStateHour === null ? (result.dosingIntervalHours ? 'Not detected' : 'Single dose') : 'Detected at ' + result.steadyStateHour.toFixed(1) + ' h'],
     ['Hepatic parent-drug elimination', last.hepaticEliminatedMg.toFixed(2) + ' mg'],
     ['Renal parent-drug elimination', last.renalEliminatedMg.toFixed(2) + ' mg']
@@ -106,7 +123,7 @@ export function ReportModal({ isOpen, onClose, result, drug }: Props) {
         `Reference hepatic clearance: ${drug.baseHepaticClearance} L/h; renal clearance: ${drug.baseRenalClearance} L/h.`,
         `Oral availability: ${drug.oralBioavailability ?? '1 (assumed)'}. Species masses: human 70 kg; mouse 0.025 kg.`,
         'Mouse input uses equal mg/kg; volume scales with mass; clearance scales with mass^0.75.',
-        'Lower-clearance scenarios use illustrative fixed multipliers. The source profile is included in scenario JSON.',
+        'Lower-clearance and distribution-volume scenarios use illustrative fixed multipliers. The source profile is included in scenario JSON.',
         ...(drug.parameterSource ? [`Parameter source: ${drug.parameterSource}`, ...(drug.modelNote ? [drug.modelNote] : []),
           'Empirical validation has not been established for this profile.'] : [
         'Validation context: three approximate human 500 mg oral paracetamol observations, RMSE 0.116 mg/L.',
@@ -122,6 +139,35 @@ export function ReportModal({ isOpen, onClose, result, drug }: Props) {
         const lines = doc.splitTextToSize(paragraph, 172);
         doc.text(lines, 18, methodsY);
         methodsY += lines.length * 5 + 5;
+      }
+      doc.addPage();
+      doc.setFontSize(18);
+      doc.text('Condition-specific evidence', 18, 24);
+      doc.setFontSize(10);
+      let evidenceY = 38;
+      const paragraphs = [
+        'Condition selections provide reference context. Physiological sensitivity assumptions and medication-label warnings are evaluated separately.',
+        ...(conditionRecords.length ? conditionRecords.flatMap(record => [
+          conditions[record.condition] + ': ' + record.summary, ...(record.source ? [record.source] : []),
+        ]) : ['No conditions selected for this hypothetical case.']),
+        evidenceLimit,
+      ];
+      for (const paragraph of paragraphs) {
+        const lines = doc.splitTextToSize(paragraph, 172);
+        doc.text(lines, 18, evidenceY);
+        evidenceY += lines.length * 5 + 5;
+      }
+      if (labelEvidence?.cautions.length) {
+        doc.addPage();
+        doc.setFontSize(18);
+        doc.text('Published organ cautions', 18, 24);
+        doc.setFontSize(10);
+        let labelY = 38;
+        for (const text of [...labelEvidence.cautions.map(caution => caution.summary), labelEvidence.source]) {
+          const lines = doc.splitTextToSize(text, 172);
+          doc.text(lines, 18, labelY);
+          labelY += lines.length * 5 + 5;
+        }
       }
       doc.save('insilico-3d-simulation.pdf');
       setStatus('PDF exported.');
@@ -139,6 +185,11 @@ export function ReportModal({ isOpen, onClose, result, drug }: Props) {
     {drug.parameterSource && <p>Exploratory human profile · <a href={drug.parameterSource} target="_blank" rel="noreferrer">Parameter source</a></p>}
     <PlasmaChart result={result} />
     <table><tbody>{rows.map(([label, value]) => <tr key={label}><th>{label}</th><td>{value}</td></tr>)}</tbody></table>
+    <ConditionReview drugId={drug.id} selected={selectedConditions} />
+    {labelEvidence && <section className="condition-review"><h3>Published organ cautions</h3>
+      <ul>{labelEvidence.cautions.map(caution => <li key={caution.organ}>{caution.summary}</li>)}</ul>
+      <a href={labelEvidence.source} target="_blank" rel="noreferrer">Read source</a>
+    </section>}
     <div className="report-actions"><button onClick={exportPdf} disabled={busy}>{busy ? 'Generating…' : 'Export PDF'}</button><button onClick={exportScenario}>Export scenario JSON</button><span role="status">{status}</span></div>
   </dialog>;
 }

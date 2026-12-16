@@ -4,6 +4,8 @@ import { FabricaAtlas } from './components/ui/FabricaAtlas';
 import { PlasmaChart } from './components/ui/PlasmaChart';
 import { ReportModal } from './components/ui/ReportModal';
 import { ResearchMethods } from './components/ui/ResearchMethods';
+import { ConditionReview } from './components/ui/ConditionReview';
+import { conditions, populationProfiles, type Condition } from './engine/population';
 import { SpeciesComparisonModal } from './components/ui/SpeciesComparisonModal';
 import { anatomyMetric } from './engine/anatomyMetrics';
 import { BENCHMARK_DRUGS } from './engine/drugs_dataset';
@@ -195,7 +197,7 @@ export function App() {
       setEvidenceLibrary(next);
       setPlaying(false);
       if (drug) {
-        setFields(fieldsOf(referenceScenario(drug)));
+        setFields(previous => ({ ...fieldsOf(referenceScenario(drug)), phenotype: previous.phenotype, conditions: previous.conditions }));
         setLabelOnlyId('');
         setEvidenceStatus('Simulation profile added. Enter a virtual dose and run the scenario.');
       } else {
@@ -214,9 +216,9 @@ export function App() {
     }
   }
   function exportCsv() {
-    const header = 'model,drug_id,route,dose_mg,interval_h,window_h,time_h,plasma_mg_L,central_mg,oral_depot_mg,hepatic_eliminated_mg,renal_eliminated_mg,presystemic_loss_mg,administered_mg';
+    const header = 'model,drug_id,route,dose_mg,interval_h,window_h,physiology_profile,condition_context,time_h,plasma_mg_L,central_mg,oral_depot_mg,hepatic_eliminated_mg,renal_eliminated_mg,presystemic_loss_mg,administered_mg';
     const scenario = active.scenario;
-    const run = ['first-order-pk-v1', scenario.drugId, scenario.route, scenario.doseMg, scenario.intervalHours, scenario.durationHours];
+    const run = ['first-order-pk-v1', scenario.drugId, scenario.route, scenario.doseMg, scenario.intervalHours, scenario.durationHours, active.result.phenotype, scenario.conditions?.join('|') ?? ''];
     const rows = active.result.timeline.map(point => [...run, point.timeHours, point.plasmaConcentrationMgL, point.centralAmountMg,
       point.gutAmountMg, point.hepaticEliminatedMg, point.renalEliminatedMg, point.presystemicLossMg, point.administeredMg].join(','));
     download('insilico-' + active.scenario.drugId + '-timeline.csv', [header, ...rows].join('\n'), 'text/csv');
@@ -240,7 +242,7 @@ export function App() {
     setPlaying(false);
     if (drug) {
       setLabelOnlyId('');
-      setFields(fieldsOf(referenceScenario(drug)));
+      setFields(previous => ({ ...fieldsOf(referenceScenario(drug)), phenotype: previous.phenotype, conditions: previous.conditions }));
       setFeedback('');
       setError('');
     } else {
@@ -271,7 +273,7 @@ export function App() {
   return (
     <div className="insilico-workspace">
       <header className="lab-header">
-        <div className="lab-brand"><span className="brand-emblem" aria-hidden="true">I</span><div><strong>InSilico</strong><span>Drug Organ Simulator</span></div></div>
+        <a className="lab-brand" href={import.meta.env.BASE_URL} aria-label="InSilico home"><span className="brand-emblem" aria-hidden="true">I</span><div><strong>InSilico</strong><span>Drug Organ Simulator</span></div></a>
         <nav aria-label="Workspace">
           <button type="button" aria-current={tab === 'simulation' ? 'page' : undefined} onClick={() => setTab('simulation')}>Simulation</button>
           <button type="button" aria-current={tab === 'atlas' ? 'page' : undefined} onClick={() => { setAtlasOpened(true); setTab('atlas'); setPlaying(false); }}>Fabrica Atlas</button>
@@ -283,7 +285,7 @@ export function App() {
 
       <main className="lab-grid" hidden={tab !== 'simulation'}>
         <aside className="lab-left" aria-label="Scenario controls">
-          <div className="panel-heading"><h2>Scenario</h2><span>Human reference</span></div>
+          <div className="panel-heading"><h2>Scenario</h2><span>{populationProfiles[active.result.phenotype]}</span></div>
           <form id="dose-form" onSubmit={event => {
             event.preventDefault();
             if ((event.nativeEvent as SubmitEvent).submitter?.id === 'administer') administer();
@@ -291,12 +293,29 @@ export function App() {
           }} className="scenario-form">
             <label>Compound<select aria-label="Compound" value={fields.drugId} onChange={event => {
               const drug = catalog.find(candidate => candidate.id === event.target.value);
-              if (drug) setFields(fieldsOf(referenceScenario(drug)));
+              if (drug) setFields({ ...fieldsOf(referenceScenario(drug)), phenotype: fields.phenotype, conditions: fields.conditions });
             }}>
               <optgroup label="Reference profiles">{builtInOptions.map(drug => <option value={drug.id} key={drug.id}>{drug.name}</option>)}</optgroup>
               {importedDrugs.length > 0 && <optgroup label="Imported profiles">{importedDrugs.map(drug => <option value={drug.id} key={drug.id}>{drug.name}</option>)}</optgroup>}
             </select></label>
             <small>For other compounds, use Research a drug to look up a name or formula.</small>
+            <label>Physiology profile<select value={fields.phenotype ?? 'healthy_adult'} onChange={event =>
+              setFields({ ...fields, phenotype: event.target.value as keyof typeof populationProfiles })}>
+              {Object.entries(populationProfiles).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select></label>
+            <small>Profiles vary modeled clearance or distribution volume. The anatomy view is a separate visual reference.</small>
+            <details className="lab-details"><summary>Health conditions{fields.conditions?.length ? ' (' + fields.conditions.length + ')' : ''}</summary>
+              <fieldset className="condition-fields"><legend>Conditions for label review</legend>
+                {Object.entries(conditions).map(([id, name]) => {
+                  const condition = id as Condition;
+                  const selected = fields.conditions ?? [];
+                  return <label key={id}><input type="checkbox" checked={selected.includes(condition)} onChange={event =>
+                    setFields({ ...fields, conditions: event.target.checked ? [...selected, condition] : selected.filter(value => value !== condition) })} />{name}</label>;
+                })}
+              </fieldset>
+              <small>Condition selections add evidence context. Use the physiology profile to vary the model.</small>
+              <ConditionReview drugId={fields.drugId} selected={fields.conditions ?? []} />
+            </details>
             <label>Route<select aria-label="Route" value={fields.route} onChange={event => setFields({ ...fields, route: event.target.value === 'iv' ? 'iv' : 'oral' })}>
               {supportedRoutes(draftDrug).map(route => <option key={route} value={route}>{route === 'oral' ? 'Oral' : 'IV bolus'}</option>)}
             </select></label>
@@ -465,9 +484,9 @@ export function App() {
             </table>
             <button type="button" onClick={() => {
               const rows = comparison.rows.map(row => [row.label, row.current, row.baseline, row.difference]);
-              const metadata = [active, pinned].map(({ scenario }) =>
-                [scenario.drugId, scenario.route, scenario.doseMg, scenario.intervalHours, scenario.durationHours]);
-              const csv = [['shared_window_h', comparison.hours], ['role', 'drug_id', 'route', 'dose_mg', 'interval_h', 'window_h'],
+              const metadata = [active, pinned].map(({ scenario, result }) =>
+                [scenario.drugId, scenario.route, scenario.doseMg, scenario.intervalHours, scenario.durationHours, result.phenotype, scenario.conditions?.join('|') ?? '']);
+              const csv = [['shared_window_h', comparison.hours], ['role', 'drug_id', 'route', 'dose_mg', 'interval_h', 'window_h', 'physiology_profile', 'condition_context'],
                 ['run', ...metadata[0]], ['pinned', ...metadata[1]], ['measure', 'run', 'pinned', 'change'], ...rows];
               download('insilico-comparison.csv', csv.map(row => row.join(',')).join('\n'), 'text/csv');
             }}>Export comparison CSV</button>
@@ -504,7 +523,8 @@ export function App() {
         </div>
         <FabricaAtlas onSelect={onAtlasSelect} snapshot={snapshot} visible={tab === 'atlas'} />
       </div>}
-      <ReportModal isOpen={report} onClose={() => setReport(false)} result={active.result} drug={active.result.drug} />
+      <ReportModal isOpen={report} onClose={() => setReport(false)} result={active.result} drug={active.result.drug} scenario={active.scenario}
+        labelEvidence={allEvidence.find(profile => profile.id === active.scenario.drugId)} />
       {showSpecies && <SpeciesComparisonModal isOpen onClose={() => setShowSpecies(false)} drug={active.result.drug} humanResult={active.result}
         mouseResult={runPharmacokineticSimulation(active.result.drug, active.scenario.doseMg, 'rodent', 'healthy_adult', active.scenario.intervalHours, active.scenario.durationHours, active.scenario.route)} />}
     </div>

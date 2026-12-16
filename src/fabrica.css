@@ -4,6 +4,45 @@
   font-weight: 100 900;
   font-display: swap;
 }
+.insilico-home {
+  color-scheme: light;
+  background: #f7f1e9;
+  color: #342821;
+  font: 16px/1.6 'InSilico Inter', system-ui, sans-serif;
+  min-height: 100vh;
+}
+.home-wrap { width: min(1220px, calc(100% - 64px)); margin-inline: auto; }
+.home-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 76px; border-bottom: 1px solid #dbcec0; }
+.home-nav nav { display: flex; align-items: center; flex-wrap: wrap; justify-content: end; gap: 18px; }
+.home-brand { font: 700 30px/1 Georgia, serif; }
+.home-button { display: inline-flex; align-items: center; justify-content: center; gap: 14px; min-height: 44px; padding: 9px 17px; border-radius: 5px; background: #873e34; color: #fffaf3; font-size: 14px; font-weight: 650; }
+.home-button:hover { background: #6d3029; }
+.insilico-home a:focus-visible { outline: 2px solid #873e34; outline-offset: 4px; }
+.home-hero { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); gap: clamp(24px, 5vw, 76px); align-items: center; padding-block: clamp(48px, 8vw, 118px); }
+.home-kicker { color: #873e34; font-size: 13px; font-weight: 700; }
+.home-hero h1 { font: 500 clamp(42px, 5.25vw, 79px)/1 Georgia, serif; letter-spacing: -.05em; margin: 12px 0 22px; }
+.home-hero h1 + p { color: #68594f; max-width: 45ch; margin-bottom: 24px; }
+.home-hero figure { border: 1px solid #cbb7a5; border-radius: 9px; overflow: hidden; box-shadow: 0 16px 36px #5c38281c; }
+.home-hero img { display: block; width: 100%; height: auto; }
+.home-workflow { background: #eee3d7; border-top: 1px solid #dbcec0; padding-block: clamp(36px, 5vw, 70px); }
+.home-workflow h2 { font: 500 clamp(28px, 4vw, 45px)/1.1 Georgia, serif; letter-spacing: -.035em; margin-bottom: 28px; }
+.home-workflow ol { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+.home-workflow li { border-top: 1px solid #bfa896; padding-block: 16px; }
+.home-workflow h3 { font-weight: 700; margin-bottom: 6px; }
+.home-workflow li p, .home-scope { color: #5c4a3e; }
+.home-scope { margin-top: 18px; font-size: 14px; }
+.condition-fields { padding: 6px 0; }
+.insilico-workspace .condition-fields label { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.condition-review { padding: 10px; margin-block: 8px; border: 1px solid #dbcec0; border-radius: 5px; }
+.condition-review h3 { font-weight: 700; }
+.condition-review li { margin-block: 8px; }
+.condition-review a { text-decoration: underline; }
+.condition-review small { display: block; margin-top: 6px; }
+@media (max-width: 760px) {
+  .home-wrap { width: calc(100% - 32px); }
+  .home-hero, .home-workflow ol { grid-template-columns: minmax(0, 1fr); }
+  .home-nav nav a:first-child { display: none; }
+}
 .insilico-workspace {
   --ink: #342821;
   --muted: #68594f;

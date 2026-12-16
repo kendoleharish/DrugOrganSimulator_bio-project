@@ -19,7 +19,8 @@ export function runPharmacokineticSimulation(
 ): SimulationResult {
   const phys = getPhysiologicalParameters(species, phenotype);
   const dose = dosageMg * phys.bodyWeightKg / 70;
-  const volume = drug.volumeOfDistributionVd * phys.bodyWeightKg;
+  const volumeScale = phenotype === 'smaller_adult' ? 0.75 : phenotype === 'larger_adult' ? 1.25 : 1;
+  const volume = drug.volumeOfDistributionVd * phys.bodyWeightKg * (species === 'human' ? volumeScale : 1);
   const ka = drug.absorptionRateKa;
   const hepatic = drug.baseHepaticClearance * phys.hepaticMetabolicFactor;
   const renal = drug.baseRenalClearance * phys.renalFiltrationFactor;
