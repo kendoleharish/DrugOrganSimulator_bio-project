@@ -297,8 +297,11 @@ export function App() {
           <ResearchMethods /><button type="button" disabled={!!labelOnlyId} onClick={() => setReport(true)}>Export report</button></div>
       </header>
 
+      {tab === 'simulation' && <nav className="lab-jumps" aria-label="Jump to workspace section">
+        <a href="#scenario-controls">Scenario</a><a href="#lab-title">3D view</a><a href="#simulation-results">Results</a>
+      </nav>}
       <main className="lab-grid" hidden={tab !== 'simulation'}>
-        <aside className="lab-left" aria-label="Scenario controls">
+        <aside id="scenario-controls" tabIndex={-1} className="lab-left" aria-label="Scenario controls">
           <div className="panel-heading"><h2>Scenario</h2><span>{populationProfiles[active.result.phenotype]}</span></div>
           <form id="dose-form" onSubmit={event => {
             event.preventDefault();
@@ -398,7 +401,7 @@ export function App() {
         </aside>
 
         <section className="lab-center" aria-labelledby="lab-title">
-          <div className="lab-stage-heading"><div><h1 id="lab-title">{labelOnlyId ? 'Label review' : 'Drug disposition'}</h1>
+          <div className="lab-stage-heading"><div><h1 id="lab-title" tabIndex={-1}>{labelOnlyId ? 'Label review' : 'Drug disposition'}</h1>
             {labelOnlyId ? <p>{snapshot.name} · Reference only</p> :
               <p>{active.result.drug.name} · {active.result.route === 'oral' ? 'Oral' : 'IV bolus'} · {active.scenario.doseMg} mg · {active.scenario.intervalHours ? 'Every ' + active.scenario.intervalHours + ' h' : 'Single dose'}</p>}</div>
             <div className="lab-stage-actions">
@@ -479,6 +482,8 @@ export function App() {
             })}
             <small>Bars show the share of all doses given so far. Clearance totals accumulate over time.</small>
           </section>
+          <section className="lab-result-group" aria-labelledby="exposure-heading">
+          <h3 id="exposure-heading">Plasma exposure</h3>
           <dl className="lab-metrics">
             <div><dt>Plasma now</dt><dd>{step.plasmaConcentrationMgL.toFixed(2)} <small>mg/L</small></dd></div>
             <div><dt>Peak plasma</dt><dd>{active.result.cMax.toFixed(2)} <small>mg/L</small></dd></div>
@@ -488,9 +493,13 @@ export function App() {
           <PlasmaChart result={active.result} comparison={pinned?.result} timeHours={step.timeHours}
             label={active.scenario.doseMg + ' mg · ' + populationProfiles[active.result.phenotype]}
             comparisonLabel={pinned ? pinned.result.drug.name + ' · ' + pinned.scenario.doseMg + ' mg reference · ' + populationProfiles[pinned.result.phenotype] : undefined} />
+          </section>
+          <section className="lab-result-group" aria-labelledby="comparison-heading">
+          <h3 id="comparison-heading">Run comparison</h3>
           <div className="lab-row">
             <button type="button" onClick={() => setPinned(active)}>Pin for comparison</button>
             {pinned && <button type="button" onClick={() => setPinned(null)}>Clear comparison</button>}
+            <button type="button" disabled={Boolean(active.result.drug.parameterSource)} onClick={() => setShowSpecies(true)}>Species comparison</button>
           </div>
           {pinned && <p className="lab-status">Reference · {pinned.result.drug.name} · {pinned.scenario.doseMg} mg · {pinned.scenario.route.toUpperCase()} · {pinned.scenario.intervalHours ? 'every ' + pinned.scenario.intervalHours + ' h' : 'single administration'} · {pinned.scenario.durationHours} h</p>}
           {comparison && pinned && <section className="run-comparison">
@@ -511,6 +520,7 @@ export function App() {
               download('insilico-comparison.csv', csv.map(row => row.join(',')).join('\n'), 'text/csv');
             }}>Export comparison CSV</button>
           </section>}
+          </section>
           </>}
           <div className="lab-organ" data-selected={!!selected}>
             <h2>Organ inspector</h2>
@@ -527,10 +537,13 @@ export function App() {
               <button type="button" aria-pressed={isolated === selected} onClick={() => setIsolated(isolated === selected ? null : selected)}>{isolated ? 'Show body' : 'Isolate'}</button></div>
             </> : <p>Select a structure in the body or choose one above.</p>}
           </div>
-          <div className="lab-row lab-bottom-actions" hidden={!!labelOnlyId}>
+          <section className="lab-result-group lab-bottom-actions" aria-labelledby="export-heading" hidden={!!labelOnlyId}>
+            <h3 id="export-heading">Reports and data</h3>
+            <div className="lab-row">
             <button type="button" onClick={exportCsv}>Download CSV</button>
-            <button type="button" disabled={Boolean(active.result.drug.parameterSource)} onClick={() => setShowSpecies(true)}>Species comparison</button>
-          </div>
+            <button type="button" onClick={() => setReport(true)}>PDF or JSON report</button>
+            </div>
+          </section>
           <p className="lab-scope">Educational reference model. Organ colors represent modeled disposition. Tissue effects are outside this model’s scope.</p>
         </aside>
       </main>
