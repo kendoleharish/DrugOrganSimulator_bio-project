@@ -31,6 +31,8 @@ The oral depot and apparent central distribution volume describe systemic pharma
 
 ## Research tools
 
+Use **Pin for comparison** before changing the scenario. The chart shows both complete runs. The comparison table recalculates peak concentration, time to peak, exposure and cumulative elimination through the earlier end time. Change means the active value minus the pinned value. **Export comparison CSV** includes the two scenarios and the shared window. Label review displays only the selected compound's organ annotations. Return to simulation markers to resume the previous run.
+
 Choose a supported route and a positive virtual input. **Inject virtual dose** or **Give virtual oral dose** starts playback. **Run simulation** opens a paused run and supports zero-dose controls. The live mass breakdown shows the amount remaining in each compartment and cumulative clearance. Click the liver or kidney row to inspect the corresponding structure.
 
 To model a new compound from the interface, open **Research a drug**, save a matching identity or a working formula, and select **Saved compounds → Use in simulator**. For a new profile, supply the published human parameters and source in the form. The app stores these profiles in this browser.

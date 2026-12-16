@@ -24,6 +24,7 @@ export type OrganEvidence = {
 };
 export type OrganSignal = { organ: OrganGroup; metric?: { label: string; amountMg: number }; caution?: string };
 export type AtlasSignals = {
+  selectedKey?: string | null;
   name: string; source?: string; timeHours: number | null; route: AdministrationRoute | null;
   organs: OrganSignal[];
 };

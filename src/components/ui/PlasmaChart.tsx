@@ -53,7 +53,7 @@ export const PlasmaChart = memo(function PlasmaChart({ result, comparison, label
       {timeHours !== undefined && <line x1={x(timeHours)} x2={x(timeHours)} y1={18} y2={axisBottom} stroke="currentColor" strokeWidth="1" strokeDasharray="2 2" />}
       {measured && observedPlasma.map(point => <circle key={point.timeHours} cx={x(point.timeHours)} cy={y(point.concentrationMgL)} r="3" fill="#f0bd83"/>)}
     </svg>
-    <small><span style={{color:'#398780'}}>━</span> {label} {comparison && <><span style={{color:'#b67440'}}>┄</span> {comparisonLabel}</>}</small>
+    <small><span style={{color:'#235e54'}}>━</span> {label} {comparison && <><span style={{color:'#80431e'}}>┄</span> {comparisonLabel}</>}</small>
     {metrics && <small>● FDA study means (digitized, 3–5 h) · RMSE {metrics.rmseMgL.toFixed(2)} mg/L</small>}
     {logScale && <small>Values below {floor.toPrecision(2)} mg/L are clipped to the display floor.</small>}
     <details>

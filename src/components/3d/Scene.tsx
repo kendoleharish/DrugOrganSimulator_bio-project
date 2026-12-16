@@ -228,7 +228,7 @@ export const Scene: React.FC<SceneProps> = ({
               if (!position || (isolatedKey && isolatedKey !== key) || (!isolatedKey && structuresMap.size === 0)) return [];
               const label = group.name + (signal.caution ? ' · Published caution' : ' · Modeled disposition');
               return <Html key={key} position={position} center zIndexRange={[8, 2]}>
-                <button type="button" className={'organ-pin ' + (signal.caution ? 'has-caution' : 'has-disposition')}
+                <button type="button" data-structure={key} className={'organ-pin ' + (signal.caution ? 'has-caution' : 'has-disposition')}
                   title={label} aria-label={'Focus ' + label} onPointerDown={event => event.stopPropagation()}
                   onClick={event => { event.stopPropagation(); onSelectKey(key); }}>
                   {signal.caution ? '!' : '●'}

@@ -2,13 +2,22 @@ import { useEffect, useRef } from 'react';
 import { organGroups, type AtlasSignals, type OrganGroup } from '../../engine/organEvidence';
 const storageKey = 'insilico.fabrica.study.v1';
 
-export function FabricaAtlas({ onSelect, snapshot }: { onSelect: (key: string) => void; snapshot: AtlasSignals }) {
+function sendSnapshot(target: Window, snapshot: AtlasSignals) {
+  const selectedOrgan = Object.entries(organGroups).find(([, group]) =>
+    group.keys.includes(snapshot.selectedKey ?? ''))?.[0];
+  target.postMessage({ type: 'insilico-atlas-signals', snapshot, selectedOrgan }, '*');
+}
+
+export function FabricaAtlas({ onSelect, snapshot, visible }: {
+  onSelect: (key: string) => void; snapshot: AtlasSignals; visible: boolean;
+}) {
   const frame = useRef<HTMLIFrameElement>(null);
   const latest = useRef(snapshot);
   useEffect(() => {
     latest.current = snapshot;
-    frame.current?.contentWindow?.postMessage({ type: 'insilico-atlas-signals', snapshot }, '*');
-  }, [snapshot]);
+    if (!visible) return;
+    if (frame.current?.contentWindow) sendSnapshot(frame.current.contentWindow, snapshot);
+  }, [snapshot, visible]);
   useEffect(() => {
     function receive(event: MessageEvent) {
       const target = frame.current?.contentWindow;
@@ -24,7 +33,7 @@ export function FabricaAtlas({ onSelect, snapshot }: { onSelect: (key: string) =
           if (saved) state = JSON.parse(saved);
         } catch { /* Continue with an empty notebook. */ }
         target.postMessage({ ...state, type: 'insilico-atlas-state' }, '*');
-        target.postMessage({ type: 'insilico-atlas-signals', snapshot: latest.current }, '*');
+        sendSnapshot(target, latest.current);
       }
       if (message?.type === 'insilico-atlas-save') {
         try {
@@ -38,6 +47,6 @@ export function FabricaAtlas({ onSelect, snapshot }: { onSelect: (key: string) =
   }, [onSelect]);
   return <iframe ref={frame} className="fabrica-atlas-frame" title="Fabrica organ atlas"
     sandbox="allow-scripts" src="/fabrica/index.html" onLoad={() => {
-      frame.current?.contentWindow?.postMessage({ type: 'insilico-atlas-signals', snapshot: latest.current }, '*');
+      if (frame.current?.contentWindow) sendSnapshot(frame.current.contentWindow, latest.current);
     }} />;
 }

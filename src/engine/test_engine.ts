@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { compareRuns } from './comparison';
 import { normalizeFormula, readSavedCompounds } from './compoundIdentity';
 import { BENCHMARK_DRUGS } from './drugs_dataset';
 import { exposureAuc } from './exposure';
@@ -25,6 +26,12 @@ const clearance = drug.baseHepaticClearance + drug.baseRenalClearance;
 const ivAuc = [0, 0.17, 0.34].reduce((sum, eventTime) => sum +
   100 / clearance * (1 - Math.exp(-clearance / (70 * drug.volumeOfDistributionVd) * (0.5 - eventTime))), 0);
 close(exposureAuc(repeatedIv), ivAuc);
+const longerIv = simulate(drug, 200, 'human', 'healthy_adult', 0.17, 3, 'iv');
+const paired = compareRuns(longerIv, repeatedIv);
+close(paired.hours, 0.5);
+close(paired.rows[0].current, 600);
+close(paired.rows[3].difference, ivAuc);
+close(compareRuns(repeatedIv, longerIv).rows[3].difference, -ivAuc);
 
 const sourced = organEvidence.flatMap(simulationDrug);
 assert.ok(sourced.length >= 2);

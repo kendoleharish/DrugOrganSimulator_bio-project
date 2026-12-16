@@ -2117,6 +2117,11 @@
         if (event.data?.type === 'insilico-atlas-signals') {
           const previousMarkers = specimenMarkerKey(drugSnapshot);
           drugSnapshot = event.data.snapshot;
+          const selected = ORGANS.findIndex(organ => organ.id === event.data.selectedOrgan);
+          if (selected >= 0 && selected !== state.organIndex) {
+            selectOrgan(selected, false);
+            return;
+          }
           renderDrugSignals();
           if (previousMarkers !== specimenMarkerKey(drugSnapshot)) renderSpecimenIndex();
           return;
@@ -4464,9 +4469,9 @@
     /* =========================================================================
        ACTIONS & NAVIGATION
        ========================================================================= */
-    function selectOrgan(idx) {
+    function selectOrgan(idx, notifyParent = true) {
       state.organIndex = idx;
-      if (window.parent !== window) window.parent.postMessage({ type: 'insilico-atlas-select', organ: ORGANS[idx].id }, '*');
+      if (notifyParent && window.parent !== window) window.parent.postMessage({ type: 'insilico-atlas-select', organ: ORGANS[idx].id }, '*');
       state.activePinId = null;
       state.isolatedPartId = null;
       closePinPopover();
@@ -4735,7 +4740,7 @@
       loadPersisted();
       bindUI();
       initThree();
-      selectOrgan(0);
+      selectOrgan(0, false);
     });
   </script>
 </body>

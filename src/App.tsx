@@ -9,6 +9,7 @@ import { anatomyMetric } from './engine/anatomyMetrics';
 import { BENCHMARK_DRUGS } from './engine/drugs_dataset';
 import type { SavedCompound } from './engine/compoundIdentity';
 import { exposureAuc } from './engine/exposure';
+import { compareRuns } from './engine/comparison';
 import { organEvidence, organGroups, organSignals, readOrganEvidence, simulationDrug, type AtlasSignals, type OrganEvidence } from './engine/organEvidence';
 import { runPharmacokineticSimulation, supportedRoutes } from './engine/pharmacokinetics';
 import { readScenario, referenceScenario, runHumanScenario, type Scenario } from './engine/scenario';
@@ -88,6 +89,7 @@ export function App() {
   const [active, setActive] = useState(() => ({ scenario: initialScenario, result: runHumanScenario(initialScenario) }));
   const [fields, setFields] = useState(() => fieldsOf(initialScenario));
   const [pinned, setPinned] = useState<typeof active | null>(null);
+  const comparison = React.useMemo(() => pinned && compareRuns(active.result, pinned.result), [active, pinned]);
   const [library, setLibrary] = useState(readLibrary);
   const [scenarioName, setScenarioName] = useState('');
   const [savedName, setSavedName] = useState('');
@@ -122,6 +124,7 @@ export function App() {
   const evidence = allEvidence.find(profile => profile.id === (labelOnlyId || active.scenario.drugId));
   const signals = organSignals(labelOnlyId ? null : step, evidence);
   const snapshot: AtlasSignals = {
+    selectedKey: selected,
     name: evidence?.name ?? active.result.drug.name,
     source: evidence?.cautions.length ? evidence.source : undefined,
     timeHours: labelOnlyId ? null : step.timeHours,
@@ -223,6 +226,7 @@ export function App() {
     setIsolated(previous => previous === key ? previous : null);
     setView(null);
     setFocus(value => value + 1);
+    if (key) document.querySelector('.lab-right')?.scrollTo({ top: 0 });
   }, []);
   const onAtlasSelect = useCallback((key: string) => select(key), [select]);
   function camera(id: string) {
@@ -274,7 +278,7 @@ export function App() {
         </nav>
         <div className="lab-actions"><DrugResearch onOpenProfile={openProfile} onExportTemplate={exportProfileTemplate}
           onAddProfile={value => { addProfile(value); setTab('simulation'); setFeedback('Profile ready. Enter a virtual dose to start.'); setError(''); }} />
-          <ResearchMethods /><button type="button" onClick={() => setReport(true)}>Export report</button></div>
+          <ResearchMethods /><button type="button" disabled={!!labelOnlyId} onClick={() => setReport(true)}>Export report</button></div>
       </header>
 
       <main className="lab-grid" hidden={tab !== 'simulation'}>
@@ -361,7 +365,9 @@ export function App() {
         </aside>
 
         <section className="lab-center" aria-labelledby="lab-title">
-          <div className="lab-stage-heading"><div><h1 id="lab-title">Drug disposition</h1><p>{active.result.drug.name} · {active.result.route === 'oral' ? 'Oral' : 'IV bolus'} · {active.scenario.doseMg} mg virtual input</p></div>
+          <div className="lab-stage-heading"><div><h1 id="lab-title">{labelOnlyId ? 'Label review' : 'Drug disposition'}</h1>
+            {labelOnlyId ? <p>{snapshot.name} · Reference only</p> :
+              <p>{active.result.drug.name} · {active.result.route === 'oral' ? 'Oral' : 'IV bolus'} · {active.scenario.doseMg} mg · {active.scenario.intervalHours ? 'Every ' + active.scenario.intervalHours + ' h' : 'Single dose'}</p>}</div>
             <div className="lab-stage-actions">
               {(['full', 'anterior', 'posterior'] as const).map((id, index) => <button type="button" key={id}
                 title={ANATOMICAL_CAMERA_PRESETS[id].name} onClick={() => camera(id)}>{['Full body', 'Front', 'Back'][index]}</button>)}
@@ -391,15 +397,15 @@ export function App() {
               aria-label={organGroups[signal.organ].name + (signal.caution ? ' · Published caution' : ' · Modeled disposition')}>
               {signal.caution ? '!' : '●'} {organGroups[signal.organ].name}
             </button>)}</div>
-            <small>{labelOnlyId ? 'The chart and timeline retain the last simulated compound.' : 'Caution markers come from published sources and stay independent of dose and time.'}</small>
+            <small>{labelOnlyId ? 'Select a marker to read its caution.' : 'Cautions are independent of dose and time.'}</small>
           </section>
-          <div className="lab-timeline">
+          <div className="lab-timeline" hidden={!!labelOnlyId}>
             <div><button type="button" onClick={togglePlayback}>{playing ? 'Pause' : 'Play'}</button>
             <button type="button" onClick={() => { setPlaying(false); setStepIndex(0); }}>Reset time</button>
             <output>{step.timeHours.toFixed(1)} / {active.result.totalDurationHours} h</output></div>
-            <input aria-label="Simulation time" type="range" min="0" max={active.result.timeline.length - 1} value={stepIndex}
+            <label className="time-slider">Time <input aria-label="Simulation time" type="range" min="0" max={active.result.timeline.length - 1} value={stepIndex}
               onChange={event => { setPlaying(false); setStepIndex(Number(event.target.value)); }}
-              aria-valuetext={step.timeHours.toFixed(2) + ' hours'} />
+              aria-valuetext={step.timeHours.toFixed(2) + ' hours'} /></label>
             <label>Speed <select value={speed} onChange={event => setSpeed(Number(event.target.value))}>
               {[0.5, 1, 2, 4].map(rate => <option key={rate} value={rate}>{rate}×</option>)}
             </select></label>
@@ -407,6 +413,14 @@ export function App() {
         </section>
 
         <aside className="lab-right" aria-label="Simulation results">
+          {labelOnlyId ? <section className="label-review">
+            <div className="panel-heading"><h2>{snapshot.name}</h2><span>Selected label cautions</span></div>
+            {signals.map(signal => <div key={signal.organ}>
+              <button type="button" className="has-caution" onClick={() => select(organGroups[signal.organ].keys[0])}>{organGroups[signal.organ].name}</button>
+              <p>{signal.caution}</p>
+            </div>)}
+            {snapshot.source && <a href={snapshot.source} target="_blank" rel="noreferrer">Read source</a>}
+          </section> : <>
           <div className="panel-heading"><h2>Results</h2><span>{active.result.drug.name} · {step.timeHours.toFixed(1)} h</span></div>
           <section className="dose-analysis" aria-label="Dose distribution">
             <strong>Where the dose went</strong>
@@ -431,7 +445,7 @@ export function App() {
             <div><dt>Plasma now</dt><dd>{step.plasmaConcentrationMgL.toFixed(2)} <small>mg/L</small></dd></div>
             <div><dt>Peak plasma</dt><dd>{active.result.cMax.toFixed(2)} <small>mg/L</small></dd></div>
             <div><dt>Time to peak</dt><dd>{active.result.tMax.toFixed(1)} <small>h</small></dd></div>
-            <div><dt>AUC</dt><dd>{exposureAuc(active.result).toFixed(2)} <small>mg·h/L</small></dd></div>
+            <div><dt>AUC · 0–{active.scenario.durationHours} h</dt><dd>{exposureAuc(active.result).toFixed(2)} <small>mg·h/L</small></dd></div>
           </dl>
           <PlasmaChart result={active.result} comparison={pinned?.result} timeHours={step.timeHours}
             label={active.scenario.doseMg + ' mg run'} comparisonLabel={pinned ? pinned.result.drug.name + ' · ' + pinned.scenario.doseMg + ' mg reference' : undefined} />
@@ -440,7 +454,26 @@ export function App() {
             {pinned && <button type="button" onClick={() => setPinned(null)}>Clear comparison</button>}
           </div>
           {pinned && <p className="lab-status">Reference · {pinned.result.drug.name} · {pinned.scenario.doseMg} mg · {pinned.scenario.route.toUpperCase()} · {pinned.scenario.intervalHours ? 'every ' + pinned.scenario.intervalHours + ' h' : 'single administration'} · {pinned.scenario.durationHours} h</p>}
-          <div className="lab-organ">
+          {comparison && pinned && <section className="run-comparison">
+            <table>
+              <caption>Shared window · 0–{comparison.hours} h</caption>
+              <thead><tr><th>Measure</th><th>Run</th><th>Pinned</th><th>Change</th></tr></thead>
+              <tbody>{comparison.rows.map(row => <tr key={row.label}>
+                <th scope="row">{row.label}</th><td>{row.current.toFixed(2)}</td><td>{row.baseline.toFixed(2)}</td>
+                <td>{row.difference >= 0.005 ? '+' : ''}{row.difference.toFixed(2)}</td>
+              </tr>)}</tbody>
+            </table>
+            <button type="button" onClick={() => {
+              const rows = comparison.rows.map(row => [row.label, row.current, row.baseline, row.difference]);
+              const metadata = [active, pinned].map(({ scenario }) =>
+                [scenario.drugId, scenario.route, scenario.doseMg, scenario.intervalHours, scenario.durationHours]);
+              const csv = [['shared_window_h', comparison.hours], ['role', 'drug_id', 'route', 'dose_mg', 'interval_h', 'window_h'],
+                ['run', ...metadata[0]], ['pinned', ...metadata[1]], ['measure', 'run', 'pinned', 'change'], ...rows];
+              download('insilico-comparison.csv', csv.map(row => row.join(',')).join('\n'), 'text/csv');
+            }}>Export comparison CSV</button>
+          </section>}
+          </>}
+          <div className="lab-organ" data-selected={!!selected}>
             <h2>Organ inspector</h2>
             <label>Structure<select aria-label="Inspect organ" value={selected || ''} onChange={event => select(event.target.value || null)}>
               <option value="">Choose a structure</option>
@@ -455,7 +488,7 @@ export function App() {
               <button type="button" aria-pressed={isolated === selected} onClick={() => setIsolated(isolated === selected ? null : selected)}>{isolated ? 'Show body' : 'Isolate'}</button></div>
             </> : <p>Select a structure in the body or choose one above.</p>}
           </div>
-          <div className="lab-row lab-bottom-actions">
+          <div className="lab-row lab-bottom-actions" hidden={!!labelOnlyId}>
             <button type="button" onClick={exportCsv}>Download CSV</button>
             <button type="button" disabled={Boolean(active.result.drug.parameterSource)} onClick={() => setShowSpecies(true)}>Species comparison</button>
           </div>
@@ -469,7 +502,7 @@ export function App() {
             <output>{step.timeHours.toFixed(1)} h</output></label>}
           {snapshot.source && <a href={snapshot.source} target="_blank" rel="noreferrer">Published caution source</a>}
         </div>
-        <FabricaAtlas onSelect={onAtlasSelect} snapshot={snapshot} />
+        <FabricaAtlas onSelect={onAtlasSelect} snapshot={snapshot} visible={tab === 'atlas'} />
       </div>}
       <ReportModal isOpen={report} onClose={() => setReport(false)} result={active.result} drug={active.result.drug} />
       {showSpecies && <SpeciesComparisonModal isOpen onClose={() => setShowSpecies(false)} drug={active.result.drug} humanResult={active.result}
