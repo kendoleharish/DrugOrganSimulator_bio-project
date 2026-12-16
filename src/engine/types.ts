@@ -42,6 +42,7 @@ export type SimulationDrug = Pick<DrugProfile, 'id' | 'name' | 'standardDoseMg' 
   properties?: Pick<MolecularProperties, 'molecularWeight'>;
   supportedRoutes?: AdministrationRoute[];
   parameterSource?: string;
+  modelNote?: string;
 };
 
 export interface SimulationTimeStep {
@@ -68,6 +69,7 @@ export interface SimulationResult {
   totalDurationHours: number;
   cMax: number;
   tMax: number;
+  aucMgHoursPerL?: number; // Absent in older serialized runs.
   doseCount: number;
   steadyStateReached: boolean;
   steadyStateHour: number | null;

@@ -2082,6 +2082,10 @@
 
     let drugSnapshot = null;
 
+    function specimenMarkerKey(snapshot) {
+      return snapshot?.organs.map(signal => signal.organ + (signal.caution ? '!' : '•')).join('|') || '';
+    }
+
     function renderDrugSignals() {
       const panel = document.getElementById('atlas-drug-context');
       const stage = document.getElementById('stage-wrap');
@@ -2111,9 +2115,10 @@
       window.addEventListener('message', event => {
         if (event.source !== window.parent) return;
         if (event.data?.type === 'insilico-atlas-signals') {
+          const previousMarkers = specimenMarkerKey(drugSnapshot);
           drugSnapshot = event.data.snapshot;
           renderDrugSignals();
-          renderSpecimenIndex();
+          if (previousMarkers !== specimenMarkerKey(drugSnapshot)) renderSpecimenIndex();
           return;
         }
         if (event.data?.type !== 'insilico-atlas-state') return;

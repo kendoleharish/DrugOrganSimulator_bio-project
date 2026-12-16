@@ -21,9 +21,11 @@ export function ReportModal({ isOpen, onClose, result, drug }: Props) {
       generatedAt: new Date().toISOString(),
       purpose: 'Educational research demonstration',
       parameterProvenance: drug.parameterSource || 'docs/MODEL_ASSUMPTIONS.md',
-      validationRecord: drug.parameterSource ? 'User-supplied profile, unvalidated' : 'docs/VALIDATION.md',
-      sources: ['https://www.accessdata.fda.gov/drugsatfda_docs/nda/99/21087_Tamiflu_bior.pdf', 'https://github.com/srijitseal/PKSmart', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4053016/'],
-      assumptions: ['Well-mixed apparent central compartment', 'First-order absorption and elimination', 'Mouse scaling uses equal mg/kg input and mass^0.75 clearance'],
+      validationRecord: drug.parameterSource ? 'Exploratory profile; empirical validation has not been established' : 'docs/VALIDATION.md',
+      sources: drug.parameterSource ? [drug.parameterSource] : [
+        'https://www.accessdata.fda.gov/drugsatfda_docs/nda/99/21087_Tamiflu_bior.pdf', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC4053016/',
+      ],
+      assumptions: ['Well-mixed apparent central compartment', 'First-order absorption and elimination', ...(drug.modelNote ? [drug.modelNote] : [])],
       result,
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2)], { type: 'application/json' }));
@@ -90,7 +92,7 @@ export function ReportModal({ isOpen, onClose, result, drug }: Props) {
       doc.text(doc.splitTextToSize('Scope: first-order, well-mixed parent-drug model. Clearance is modeled as an elimination process linked to the liver and kidneys. The simulation does not estimate local tissue concentrations or clinical outcomes.', 168), 18, 240);
       doc.setFontSize(9);
       doc.text('Parameter provenance and equations: docs/MODEL_ASSUMPTIONS.md and docs/REFERENCES.md.', 18, 270);
-      doc.text(drug.parameterSource ? 'Imported human profile. Empirical validation has not been established.'
+      doc.text(drug.parameterSource ? 'Exploratory human profile. Empirical validation has not been established.'
         : 'Validation method and model-to-study discrepancies: docs/VALIDATION.md.', 18, 276);
       doc.addPage();
       doc.setFontSize(18);
@@ -105,7 +107,8 @@ export function ReportModal({ isOpen, onClose, result, drug }: Props) {
         `Oral availability: ${drug.oralBioavailability ?? '1 (assumed)'}. Species masses: human 70 kg; mouse 0.025 kg.`,
         'Mouse input uses equal mg/kg; volume scales with mass; clearance scales with mass^0.75.',
         'Lower-clearance scenarios use illustrative fixed multipliers. The source profile is included in scenario JSON.',
-        ...(drug.parameterSource ? [`Imported parameter source: ${drug.parameterSource}`, 'Empirical validation has not been established for this profile.'] : [
+        ...(drug.parameterSource ? [`Parameter source: ${drug.parameterSource}`, ...(drug.modelNote ? [drug.modelNote] : []),
+          'Empirical validation has not been established for this profile.'] : [
         'Validation context: three approximate human 500 mg oral paracetamol observations, RMSE 0.116 mg/L.',
         'Predicted peak 3.45 mg/L versus published 7.16 mg/L. Other profiles and mouse scaling lack empirical validation.',
         'FDA source: https://www.accessdata.fda.gov/drugsatfda_docs/nda/99/21087_Tamiflu_bior.pdf',
@@ -133,6 +136,7 @@ export function ReportModal({ isOpen, onClose, result, drug }: Props) {
   return <dialog ref={dialog} onCancel={onClose} className="research-dialog" aria-labelledby="report-heading">
     <header><h2 id="report-heading">Simulation record</h2><button onClick={onClose}>Close</button></header>
     <p>Educational pharmacokinetics · {drug.name}</p>
+    {drug.parameterSource && <p>Exploratory human profile · <a href={drug.parameterSource} target="_blank" rel="noreferrer">Parameter source</a></p>}
     <PlasmaChart result={result} />
     <table><tbody>{rows.map(([label, value]) => <tr key={label}><th>{label}</th><td>{value}</td></tr>)}</tbody></table>
     <div className="report-actions"><button onClick={exportPdf} disabled={busy}>{busy ? 'Generating…' : 'Export PDF'}</button><button onClick={exportScenario}>Export scenario JSON</button><span role="status">{status}</span></div>

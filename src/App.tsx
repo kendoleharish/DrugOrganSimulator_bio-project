@@ -7,6 +7,7 @@ import { ResearchMethods } from './components/ui/ResearchMethods';
 import { SpeciesComparisonModal } from './components/ui/SpeciesComparisonModal';
 import { anatomyMetric } from './engine/anatomyMetrics';
 import { BENCHMARK_DRUGS } from './engine/drugs_dataset';
+import type { SavedCompound } from './engine/compoundIdentity';
 import { exposureAuc } from './engine/exposure';
 import { organEvidence, organGroups, organSignals, readOrganEvidence, simulationDrug, type AtlasSignals, type OrganEvidence } from './engine/organEvidence';
 import { runPharmacokineticSimulation, supportedRoutes } from './engine/pharmacokinetics';
@@ -27,6 +28,8 @@ const organs = [
 ];
 const storageKey = 'insilico.scenarios.v1';
 const evidenceKey = 'insilico.cautions.v1';
+const sourcedDrugs = organEvidence.flatMap(simulationDrug);
+const builtInDrugs = [...BENCHMARK_DRUGS, ...sourcedDrugs];
 function readEvidenceLibrary(): OrganEvidence[] {
   try {
     const stored = JSON.parse(localStorage.getItem(evidenceKey) || '[]');
@@ -56,12 +59,33 @@ function download(name: string, data: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function readLibrary(): Record<string, Scenario> {
-  try { return JSON.parse(localStorage.getItem(storageKey) || '{}') ?? {}; }
+  try {
+    const stored = JSON.parse(localStorage.getItem(storageKey) || '{}');
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
+    return Object.fromEntries(Object.entries(stored).flatMap(([name, scenario]) => {
+      try { return [[name, readScenario({ schemaVersion: 1, scenario })]]; }
+      catch { return []; }
+    }));
+  }
   catch { return {}; }
 }
 
+function exportProfileTemplate(identity?: SavedCompound) {
+  download('insilico-simulation-profile-template.json', JSON.stringify({
+    schemaVersion: 1,
+    id: identity?.cid ? 'pubchem-' + identity.cid : 'new-compound',
+    name: identity?.name ?? 'Compound name',
+    formula: identity?.formula ?? '',
+    source: '',
+    cautions: [],
+    supportedOrgans: Object.keys(organGroups),
+    pk: { parameterSource: '', supportedRoutes: ['oral', 'iv'], volumeOfDistributionVd: null, baseHepaticClearance: null,
+      baseRenalClearance: null, absorptionRateKa: null, oralBioavailability: null },
+  }, null, 2), 'application/json');
+}
+
 export function App() {
-  const [active, setActive] = useState({ scenario: initialScenario, result: runHumanScenario(initialScenario) });
+  const [active, setActive] = useState(() => ({ scenario: initialScenario, result: runHumanScenario(initialScenario) }));
   const [fields, setFields] = useState(() => fieldsOf(initialScenario));
   const [pinned, setPinned] = useState<typeof active | null>(null);
   const [library, setLibrary] = useState(readLibrary);
@@ -91,13 +115,15 @@ export function App() {
   const importInput = useRef<HTMLInputElement>(null);
   const evidenceInput = useRef<HTMLInputElement>(null);
   const step = active.result.timeline[stepIndex];
-  const allEvidence = [...organEvidence, ...evidenceLibrary];
-  const catalog: SimulationDrug[] = [...BENCHMARK_DRUGS, ...evidenceLibrary.flatMap(simulationDrug)];
+  const allEvidence = [...organEvidence.filter(profile => !evidenceLibrary.some(entry => entry.id === profile.id)), ...evidenceLibrary];
+  const importedDrugs = evidenceLibrary.flatMap(simulationDrug);
+  const builtInOptions = builtInDrugs.filter(drug => !importedDrugs.some(entry => entry.id === drug.id));
+  const catalog: SimulationDrug[] = [...builtInOptions, ...importedDrugs];
   const evidence = allEvidence.find(profile => profile.id === (labelOnlyId || active.scenario.drugId));
   const signals = organSignals(labelOnlyId ? null : step, evidence);
   const snapshot: AtlasSignals = {
     name: evidence?.name ?? active.result.drug.name,
-    source: evidence?.source,
+    source: evidence?.cautions.length ? evidence.source : undefined,
     timeHours: labelOnlyId ? null : step.timeHours,
     route: labelOnlyId ? null : active.result.route,
     organs: signals,
@@ -106,6 +132,7 @@ export function App() {
   const metric = selected ? anatomyMetric(selected, step) : undefined;
   const dirty = Object.keys(fields).some(key => fields[key as keyof Fields] !== fieldsOf(active.scenario)[key as keyof Fields]);
   const draftDrug: SimulationDrug = catalog.find(drug => drug.id === fields.drugId) ?? BENCHMARK_DRUGS[0];
+  const draftEvidence = allEvidence.find(profile => profile.id === draftDrug.id);
 
   useEffect(() => {
     if (!playing) return;
@@ -197,6 +224,22 @@ export function App() {
   function camera(id: string) {
     setView(previous => ({ id, trigger: (previous?.trigger ?? 0) + 1 }));
   }
+  function openProfile(cid: number) {
+    const profile = allEvidence.find(entry => entry.cid === cid);
+    if (!profile) return false;
+    const drug = catalog.find(entry => entry.id === profile.id);
+    if (drug) {
+      setLabelOnlyId('');
+      setFields(fieldsOf(referenceScenario(drug)));
+      setFeedback('');
+      setError('');
+    } else {
+      setLabelOnlyId(profile.id);
+      setPlaying(false);
+    }
+    setTab('simulation');
+    return true;
+  }
   return (
     <div className="insilico-workspace">
       <header className="lab-header">
@@ -205,7 +248,7 @@ export function App() {
           <button type="button" aria-current={tab === 'simulation' ? 'page' : undefined} onClick={() => setTab('simulation')}>Simulation</button>
           <button type="button" aria-current={tab === 'atlas' ? 'page' : undefined} onClick={() => { setAtlasOpened(true); setTab('atlas'); setPlaying(false); }}>Fabrica Atlas</button>
         </nav>
-        <div className="lab-actions"><DrugResearch /><ResearchMethods /><button type="button" onClick={() => setReport(true)}>Export report</button></div>
+        <div className="lab-actions"><DrugResearch onOpenProfile={openProfile} onExportTemplate={exportProfileTemplate} /><ResearchMethods /><button type="button" onClick={() => setReport(true)}>Export report</button></div>
       </header>
 
       <main className="lab-grid" hidden={tab !== 'simulation'}>
@@ -215,11 +258,17 @@ export function App() {
             <label>Compound<select aria-label="Compound" value={fields.drugId} onChange={event => {
               const drug = catalog.find(candidate => candidate.id === event.target.value);
               if (drug) setFields(fieldsOf(referenceScenario(drug)));
-            }}>{catalog.map(drug => <option value={drug.id} key={drug.id}>{drug.name}{drug.parameterSource ? ' (imported)' : ''}</option>)}</select></label>
+            }}>
+              <optgroup label="Reference profiles">{builtInOptions.map(drug => <option value={drug.id} key={drug.id}>{drug.name}</option>)}</optgroup>
+              {importedDrugs.length > 0 && <optgroup label="Imported profiles">{importedDrugs.map(drug => <option value={drug.id} key={drug.id}>{drug.name}</option>)}</optgroup>}
+            </select></label>
+            <small>For other compounds, use Research a drug to look up a name or formula.</small>
             <label>Route<select aria-label="Route" value={fields.route} onChange={event => setFields({ ...fields, route: event.target.value === 'iv' ? 'iv' : 'oral' })}>
               {supportedRoutes(draftDrug).map(route => <option key={route} value={route}>{route === 'oral' ? 'Oral' : 'IV bolus'}</option>)}
             </select></label>
-            {draftDrug.parameterSource && <small>Imported parameters · <a href={draftDrug.parameterSource} target="_blank" rel="noreferrer">Source</a></small>}
+            {draftDrug.parameterSource && <small>Exploratory human PK · <a href={draftDrug.parameterSource} target="_blank" rel="noreferrer">Parameter source</a></small>}
+            {draftEvidence?.formula && <small>Formula · {draftEvidence.formula}</small>}
+            {draftDrug.modelNote && <details className="profile-note"><summary>Model assumptions</summary><p>{draftDrug.modelNote}</p></details>}
             <label>Virtual dose (mg)<input type="number" min="0" step="any" required value={fields.doseMg} onChange={event => setFields({ ...fields, doseMg: event.target.value })} /></label>
             <div className="field-pair">
               <label>Interval (h)<input type="number" min="0" step="any" required value={fields.intervalHours} onChange={event => setFields({ ...fields, intervalHours: event.target.value })} /></label>
@@ -257,7 +306,7 @@ export function App() {
           </details>
           <details className="lab-details"><summary>Drug caution library</summary>
             <label>Label reference
-              <select aria-label="Label reference" value={labelOnlyId} onChange={event => setLabelOnlyId(event.target.value)}>
+              <select aria-label="Label reference" value={labelOnlyId} onChange={event => { setLabelOnlyId(event.target.value); setPlaying(false); }}>
                 <option value="">Use the active compound</option>
                 {allEvidence.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
@@ -270,12 +319,7 @@ export function App() {
                 cautions: [{ organ: 'liver', summary: '' }],
                   supportedOrgans: Object.keys(organGroups), pk: null,
               }, null, 2), 'application/json')}>Get template</button>
-              <button type="button" onClick={() => download('insilico-simulation-profile-template.json', JSON.stringify({
-                schemaVersion: 1, id: 'new-compound', name: 'Compound name', source: '',
-                cautions: [{ organ: 'liver', summary: '' }],
-                pk: { supportedRoutes: ['oral', 'iv'], volumeOfDistributionVd: null, baseHepaticClearance: null,
-                  baseRenalClearance: null, absorptionRateKa: null, oralBioavailability: null },
-              }, null, 2), 'application/json')}>Get PK template</button>
+              <button type="button" onClick={() => exportProfileTemplate()}>Get PK template</button>
             </div>
             <input ref={evidenceInput} hidden type="file" accept=".json,application/json" onChange={event => {
               const file = event.target.files?.[0];
@@ -304,6 +348,8 @@ export function App() {
           <section className="lab-organ-signals" aria-label="Organ markers">
             <p><strong>{labelOnlyId ? snapshot.name + ' · label only' : 'Organ markers'}</strong>
               <span><i /> Modeled disposition</span><span><i className="caution-dot" /> Published caution</span></p>
+            {labelOnlyId && <button type="button" onClick={() => setLabelOnlyId('')}>Return to simulation markers</button>}
+            {!signals.length && <p className="lab-scope">No organ markers at this time.</p>}
             <div className="lab-row">{signals.map(signal => <button type="button" key={signal.organ}
               className={signal.caution ? 'has-caution' : 'has-disposition'} onClick={() => select(organGroups[signal.organ].keys[0])}
               aria-label={organGroups[signal.organ].name + (signal.caution ? ' · Published caution' : ' · Modeled disposition')}>

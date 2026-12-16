@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { normalizeFormula, readSavedCompounds } from './compoundIdentity';
 import { BENCHMARK_DRUGS } from './drugs_dataset';
+import { exposureAuc } from './exposure';
+import { organEvidence, readOrganEvidence, simulationDrug } from './organEvidence';
 import { runPharmacokineticSimulation as simulate } from './pharmacokinetics';
+import { referenceScenario, runHumanScenario } from './scenario';
 import { referenceApplies, sensitivity, validationMetrics } from './validation';
 
 const drug = BENCHMARK_DRUGS[0];
@@ -8,6 +12,39 @@ function close(actual: number, expected: number, tolerance = 1e-8) {
   assert.ok(Math.abs(actual - expected) <= tolerance, actual + ' differs from ' + expected);
 }
 const baseline = simulate(drug, 500);
+assert.equal(normalizeFormula('NOC₈H₉O'), 'C8H9NO2');
+assert.equal(normalizeFormula('NaCl'), 'ClNa');
+assert.throws(() => normalizeFormula('H2O2 something'));
+assert.throws(() => normalizeFormula('Xx2'));
+assert.throws(() => normalizeFormula('C01'));
+assert.deepEqual(readSavedCompounds([{ name: 'bad', formula: 'Xx' }, { name: 'water', formula: 'OH2' }]),
+  [{ name: 'water', formula: 'H2O', cid: undefined }]);
+
+const repeatedIv = simulate(drug, 100, 'human', 'healthy_adult', 0.17, 0.5, 'iv');
+const clearance = drug.baseHepaticClearance + drug.baseRenalClearance;
+const ivAuc = [0, 0.17, 0.34].reduce((sum, eventTime) => sum +
+  100 / clearance * (1 - Math.exp(-clearance / (70 * drug.volumeOfDistributionVd) * (0.5 - eventTime))), 0);
+close(exposureAuc(repeatedIv), ivAuc);
+
+const sourced = organEvidence.flatMap(simulationDrug);
+assert.ok(sourced.length >= 2);
+for (const profile of sourced) {
+  const reference = referenceScenario(profile);
+  assert.equal(reference.doseMg, 0);
+  const result = runHumanScenario({ ...reference, doseMg: 10 }, sourced);
+  assert.ok(exposureAuc(result) > 0);
+  assert.equal(result.timeline.at(-1)!.hepaticEliminatedMg, 0);
+  assert.ok(result.timeline.at(-1)!.renalEliminatedMg > 0);
+  assert.throws(() => runHumanScenario({ ...reference, route: reference.route === 'iv' ? 'oral' : 'iv' }, sourced));
+}
+const newProfile = readOrganEvidence({
+  schemaVersion: 1, id: 'profile-test', name: 'Profile fixture', formula: 'OH2',
+  source: 'https://pubmed.ncbi.nlm.nih.gov/', cautions: [],
+  pk: { supportedRoutes: ['iv'], volumeOfDistributionVd: 0.5, baseHepaticClearance: 0, baseRenalClearance: 5 },
+});
+assert.equal(newProfile.formula, 'H2O');
+assert.equal(simulationDrug(newProfile)[0].parameterSource, 'https://pubmed.ncbi.nlm.nih.gov/');
+assert.throws(() => readOrganEvidence({ schemaVersion: 1, ...newProfile, source: 'https://doi.org@example.com/' }));
 close(baseline.timeline[0].gutAmountMg, 500);
 close(baseline.timeline[0].plasmaConcentrationMgL, 0);
 assert.equal(baseline.steadyStateReached, false);

@@ -8,6 +8,8 @@ Let G and A denote depot and central amounts in mg, V apparent distribution volu
 
 Oral input enters G and instantaneous IV input enters A. The unabsorbed or presystemically removed fraction accumulates separately. Cumulative mass in systemic hepatic and renal elimination is allocated by clearance shares. The sum of both compartments, both elimination pathways and presystemic loss should equal cumulative input. Display colors encode shares of cumulative administered parent-drug mass. A liver or kidney color conveys cumulative elimination. It cannot be interpreted as local concentration or injury. Left and right kidney meshes share one whole-kidney value.
 
+The reported AUC covers the selected observation window. Within this model it equals cumulative systemic elimination divided by total systemic clearance. This calculation handles discontinuities at IV bolus events independently of chart sampling.
+
 ## Input register
 
 | Profile | ka (1/h) | V (L/kg) | Hepatic clearance (L/h) | Renal clearance (L/h) | F for oral route |
@@ -16,8 +18,13 @@ Oral input enters G and instantaneous IV input enters A. The unabsorbed or presy
 | Ibuprofen | 1.1 | 0.15 | 3.5 | 0.5 | 1, assumed |
 | Caffeine | 2.2 | 0.60 | 5.4 | 0.3 | 1, assumed |
 | Doxorubicin | unused for IV | 25 | 30 | 4.5 | IV only |
+| Metformin, immediate release | 0.95 | 5.14 | 0 | 33.12 | 0.55 |
+| Amikacin | unused for IV | 0.28 | 0 | 5.64 | IV only |
 
-The clearances are reference-human values. See REFERENCES.md for F and molar mass provenance. The remaining coefficients are inherited scenarios. The one-compartment assumption overlooks binding dynamics, multiphasic distribution, regional perfusion and saturable metabolism. The IV option represents an instantaneous mathematical input. No drug infusion protocol is represented.
+The clearances are reference-human values. The first four rows retain the original benchmark coefficients. See REFERENCES.md for their bioavailability and molar mass sources. The one-compartment model uses an apparent distribution volume and first-order rates. The IV option represents an instantaneous mathematical input.
+
+- Metformin uses 0.55 as the midpoint of the reported bioavailability range, 654 × 0.55 L for V at the 70 kg reference mass, and the mean renal clearance of 552 mL/min from the fasting adult study. The absorption coefficient approximates the reported time to peak. The model holds these parameters fixed across virtual doses. [Metformin label, section 12.3](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=5f2023d2-05ae-489d-9e18-fb75057496bc)
+- Amikacin uses the labeled weight-normalized volume and mean renal clearance of 94 mL/min. The profile simplifies the model to renal elimination and uses the instantaneous IV input. [Amikacin label, Clinical Pharmacology](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=840ba25a-d60c-4f0d-a084-71b0c68237df)
 
 ## Paracetamol pathway
 

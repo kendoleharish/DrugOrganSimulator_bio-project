@@ -112,14 +112,14 @@ export function runPharmacokineticSimulation(
     }
     advance(sampleTime);
     recordPeak();
-    const hepaticMg = systemicLoss * hepatic / clearance;
+    const hepaticMg = systemicLoss * (hepatic / clearance);
     timeline.push({
       timeHours: sampleTime,
       gutAmountMg: gut,
       plasmaConcentrationMgL: central / volume,
       centralAmountMg: central,
       hepaticEliminatedMg: hepaticMg,
-      renalEliminatedMg: systemicLoss * renal / clearance,
+      renalEliminatedMg: systemicLoss * (renal / clearance),
       presystemicLossMg: presystemicLoss,
       administeredMg: doseCount * dose,
       gshDemandUmol: apapMechanism ? hepaticMg * oxidizedUmolPerMg : undefined,
@@ -131,7 +131,7 @@ export function runPharmacokineticSimulation(
 
   return {
     drug, species, phenotype, dosageMg, dosingIntervalHours, totalDurationHours, route,
-    administeredDoseMg: dose, cMax, tMax, steadyStateHour, doseCount, timeline,
+    administeredDoseMg: dose, cMax, tMax, aucMgHoursPerL: systemicLoss / clearance, steadyStateHour, doseCount, timeline,
     steadyStateReached: steadyStateHour !== null
   };
 }

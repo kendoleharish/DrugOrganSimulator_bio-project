@@ -25,7 +25,8 @@ export function runHumanScenario(scenario: Scenario, catalog: readonly Simulatio
     throw new Error('Enter 0 for a single administration or an interval of at least 0.1 hours.');
   const result = runPharmacokineticSimulation(drug, scenario.doseMg, 'human', 'healthy_adult',
     scenario.intervalHours, scenario.durationHours, scenario.route);
-  if (!result.timeline.every(step => Object.values(step).every(value => value === undefined || Number.isFinite(value))))
+  if (!Number.isFinite(result.aucMgHoursPerL) ||
+      !result.timeline.every(step => Object.values(step).every(value => value === undefined || Number.isFinite(value))))
     throw new Error('The solver returned a value outside its numeric range. Reduce the virtual input or window.');
   return result;
 }
